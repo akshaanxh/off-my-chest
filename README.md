@@ -26,11 +26,6 @@ So you keep it locked inside your own skull until it gets heavy.
 
 ---
 
-## Built With Care ($0/Month)
-
-- **Frontend & App:** Next.js, React, TypeScript, Tailwind CSS (installable as a PWA on phone and desktop)
-- **Database & Storage:** Neon Serverless PostgreSQL & Neon Object Storage
-- **Hosting:** Vercel
 
 ---
 
