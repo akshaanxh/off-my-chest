@@ -1,7 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { Pool } from "pg";
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -47,12 +46,6 @@ function getSqliteDb(): DatabaseSync {
 function toPgSql(sql: string): string {
   let idx = 0;
   return sql.replace(/\?/g, () => `$${++idx}`);
-}
-
-function hashSeedPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${derived}`;
 }
 
 async function initPostgresSchema(pool: Pool) {
@@ -230,76 +223,6 @@ function initSqliteSchema(db: DatabaseSync) {
   `);
 }
 
-async function seedIfEmpty() {
-  const row = await rawQueryGet<{ count: number | string }>(
-    "SELECT COUNT(*) as count FROM posts"
-  );
-  if (Number(row?.count ?? 0) > 0) return;
-
-  const now = Date.now();
-  const seedUserId = "seed-user-1";
-  const seedUser2Id = "seed-user-2";
-
-  await rawExecute(
-    `INSERT INTO users (id, pen_name, password_hash, bio, avatar_color, is_banned, created_at)
-     VALUES (?, ?, ?, ?, ?, 0, ?)
-     ON CONFLICT (id) DO NOTHING`,
-    [
-      seedUserId,
-      "quiet_moon",
-      hashSeedPassword(crypto.randomBytes(16).toString("hex")),
-      "Taking things one day at a time.",
-      "#e5988b",
-      new Date(now - 1000 * 60 * 180).toISOString(),
-    ]
-  );
-
-  await rawExecute(
-    `INSERT INTO users (id, pen_name, password_hash, bio, avatar_color, is_banned, created_at)
-     VALUES (?, ?, ?, ?, ?, 0, ?)
-     ON CONFLICT (id) DO NOTHING`,
-    [
-      seedUser2Id,
-      "warm_lantern",
-      hashSeedPassword(crypto.randomBytes(16).toString("hex")),
-      "Here to listen without judgment.",
-      "#9ad1c2",
-      new Date(now - 1000 * 60 * 240).toISOString(),
-    ]
-  );
-
-  const samplePosts = [
-    {
-      id: "seed-post-1",
-      authorId: seedUserId,
-      title: "Smiling all day at college, breaking down at night",
-      body: "Everyone thinks I have my life together because I crack jokes in class, but the moment I get back to my room I feel this crushing emptiness. I don't want to burden my friends or worry my parents. I just wish someone knew how tired I really am.",
-      mood: "anxious",
-      tags: ["Loneliness", "Anxiety", "College"],
-      empathy: 4,
-      minutesAgo: 35,
-    },
-  ];
-
-  for (const p of samplePosts) {
-    await rawExecute(
-      `INSERT INTO posts (id, author_id, title, body, mood, tags, allow_replies, empathy_count, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'active', ?)
-       ON CONFLICT (id) DO NOTHING`,
-      [
-        p.id,
-        p.authorId,
-        p.title,
-        p.body,
-        p.mood,
-        JSON.stringify(p.tags),
-        p.empathy,
-        new Date(now - p.minutesAgo * 60 * 1000).toISOString(),
-      ]
-    );
-  }
-}
-
 async function ensureReady() {
   if (!globalThis.__omcInitPromise) {
     globalThis.__omcInitPromise = (async () => {
@@ -308,7 +231,6 @@ async function ensureReady() {
       } else {
         initSqliteSchema(getSqliteDb());
       }
-      await seedIfEmpty();
     })();
   }
   await globalThis.__omcInitPromise;
