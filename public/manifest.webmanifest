@@ -1,0 +1,18 @@
+{
+  "name": "Off My Chest",
+  "short_name": "Off My Chest",
+  "description": "A quiet, anonymous sanctuary to share what hurts and receive genuine human warmth.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#110d14",
+  "theme_color": "#110d14",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

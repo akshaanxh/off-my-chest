@@ -1,26 +1,194 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --background: #110d14;
+  --foreground: #f4ebe1;
+  --font-editorial: "Cormorant Garamond", Georgia, serif;
+  --font-handwritten: "Caveat", cursive;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
 }
 
 body {
-  background: var(--background);
+  background:
+    radial-gradient(ellipse 65% 45% at 15% 12%, rgba(229, 152, 139, 0.11), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 85% 22%, rgba(242, 198, 138, 0.08), transparent 60%),
+    #110d14;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
+.font-handwritten {
+  font-family: var(--font-handwritten);
+}
+
+/* Uiverse-inspired Warm Shimmer Primary Button */
+.uiverse-warm-btn {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s ease, box-shadow 0.3s ease;
+}
+
+.uiverse-warm-btn::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(
+    120deg,
+    transparent,
+    rgba(255, 255, 255, 0.45),
+    transparent
+  );
+  transition: left 0.55s ease;
+}
+
+.uiverse-warm-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px -6px rgba(229, 152, 139, 0.35);
+}
+
+.uiverse-warm-btn:hover::before {
+  left: 140%;
+}
+
+/* Uiverse-inspired Heart Pop Animation */
+@keyframes heartPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.35); }
+  70% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+.uiverse-heart-active .heart-icon {
+  animation: heartPop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  filter: drop-shadow(0 0 8px rgba(229, 152, 139, 0.7));
+}
+
+@keyframes floatUpHeart {
+  0% {
+    opacity: 0.95;
+    transform: translateY(0) scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1.25);
+  }
+}
+
+.heart-burst-particle {
+  position: absolute;
+  pointer-events: none;
+  color: #f4b6ac;
+  font-size: 11px;
+  animation: floatUpHeart 0.75s ease-out forwards;
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.sticker-gentle-float {
+  animation: gentleFloat 3s ease-in-out infinite;
+}
+
+/* Uiverse-inspired Calming Breathing Loader */
+@keyframes breatheRing {
+  0%, 100% {
+    transform: scale(0.75);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0.9;
+  }
+}
+
+.uiverse-breathing-loader {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+}
+
+.uiverse-breathing-loader::before,
+.uiverse-breathing-loader::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid rgba(229, 152, 139, 0.6);
+  animation: breatheRing 2.8s ease-in-out infinite;
+}
+
+.uiverse-breathing-loader::after {
+  border-color: rgba(242, 198, 138, 0.45);
+  animation-delay: 1.4s;
+}
+
+/* Uiverse-inspired Soft Glow Letter Card */
+.uiverse-letter-card {
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.35s ease;
+}
+
+.uiverse-letter-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(229, 152, 139, 0.28);
+  box-shadow: 0 12px 32px -12px rgba(229, 152, 139, 0.14);
+}
+
+/* Uiverse-inspired Smooth Toggle Switch */
+.uiverse-switch {
+  position: relative;
+  display: inline-block;
+  width: 46px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.uiverse-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.uiverse-slider {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  background-color: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+  transition: 0.3s ease;
+}
+
+.uiverse-slider::before {
+  content: "";
+  position: absolute;
+  height: 20px;
+  width: 20px;
+  left: 3px;
+  bottom: 3px;
+  background-color: #f4ebe1;
+  border-radius: 50%;
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.uiverse-switch input:checked + .uiverse-slider {
+  background-color: #d97d70;
+  box-shadow: 0 0 14px rgba(217, 125, 112, 0.45);
+}
+
+.uiverse-switch input:checked + .uiverse-slider::before {
+  transform: translateX(20px);
+  background-color: #180f12;
 }
