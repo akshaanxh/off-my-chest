@@ -6,7 +6,7 @@
 
 A quiet, anonymous sanctuary built for people going through depression, anxiety, insecurity, or loneliness—where you can speak freely without anyone knowing your name, and receive genuine human warmth until *you* choose to connect.
 
-**[Visit Off My Chest →](https://off-my-chest-nine.vercel.app)**
+**[Visit Off My Chest →](https://offmychest-safe.vercel.app)**
 
 </div>
 

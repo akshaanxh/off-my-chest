@@ -9,6 +9,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: "/api/",
       },
     ],
-    sitemap: "https://off-my-chest-nine.vercel.app/sitemap.xml",
+    sitemap: "https://offmychest-safe.vercel.app/sitemap.xml",
   };
 }
