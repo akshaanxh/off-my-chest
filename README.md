@@ -40,28 +40,6 @@ There are nights when you can't tell your friends, and you can't tell your famil
 
 ---
 
-## Tech Stack ($0/Month Architecture)
-
-| Layer | Technology |
-| :--- | :--- |
-| **Framework** | Next.js (App Router), React, TypeScript, Tailwind CSS |
-| **Database** | Neon Serverless PostgreSQL (with automatic local SQLite fallback) |
-| **Object Storage** | Neon Object Storage (`files-sdk`) |
-| **Hosting** | Vercel (Free Hobby Tier) |
-
----
-
-## Running Locally
-
-```bash
-git clone https://github.com/akshaanxh/off-my-chest.git
-cd off-my-chest
-npm install
-npm run dev
-```
-
-Open `http://localhost:3000`. Without `DATABASE_URL` set, it runs locally using Node's built-in SQLite (`data/off-my-chest.db`). To connect Neon Postgres, copy `.env.example` to `.env.local` and add your `DATABASE_URL`.
-
 ---
 
 <div align="center">
