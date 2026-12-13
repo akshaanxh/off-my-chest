@@ -212,9 +212,9 @@ export function renderCloudTile(
         fbm(vx * 1.15 + wy * 0.45 + 3.1, vy * 1.15 - wx * 0.45 + 7.4, vz * 1.15 + 1.8, 3) *
           0.5 +
         0.5;
-      const smoke = 0.22 * smooth(0.32, 0.78, smokeNoise);
-      const haze = 0.14 * smooth(-0.2, 0.6, wy);
-      const fog = Math.min(0.34, smoke + haze);
+      const smoke = 0.14 * smooth(0.32, 0.78, smokeNoise);
+      const haze = 0.08 * smooth(-0.2, 0.6, wy);
+      const fog = Math.min(0.2, smoke + haze);
       const D = body + (1 - body) * fog;
 
       // 2. Self-shading
@@ -267,7 +267,7 @@ export function renderCloudTile(
       const cg = lerp(ng, dg, dayCloud);
       const cb = lerp(nb, db, dayCloud);
 
-      const ac = D * lerp(0.78, 0.97, dayCloud);
+      const ac = D * lerp(0.56, 0.78, dayCloud);
 
       const as = Dsh * 0.7 * dayEarth * (1 - 0.55 * D);
       const sr = 6;

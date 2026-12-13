@@ -68,8 +68,8 @@ function sunAt(lon: number, lat: number, s = sunNow()): number {
 }
 
 function nightView(): [number, number] {
-  const lon = sunNow().lon + 180 + 38;
-  return [(((lon % 360) + 540) % 360) - 180, 22];
+  const lon = sunNow().lon + 55;
+  return [(((lon % 360) + 540) % 360) - 180, 20];
 }
 
 function hashToCoords(id: string): [number, number] {
@@ -225,7 +225,7 @@ function ensureEarthProtocol() {
           tDay *
           (Math.pow(Math.max(0, cz), 90) * 0.85 +
             Math.pow(Math.max(0, cz), 9) * 0.1);
-        const moon = (1 - tDay) * 0.07;
+        const moon = (1 - tDay) * 0.16;
 
         o[i] = Math.min(
           255,
@@ -829,30 +829,30 @@ export function EarthGlobe({
         mg.arc(cx, cy, Math.max(0, r - 0.5), 0, Math.PI * 2);
         mg.clip();
 
-        // Continuous smooth rotation of the sunlit spot around the sphere
-        const angle = ((now2 - shadowStartMs) / 1000) * 0.055;
+        // Continuous smooth rotation of the sunlit spot around the stationary Earth
+        const angle = ((now2 - shadowStartMs) / 1000) * 0.22;
         const lightX = cx + Math.cos(angle) * r * 0.72;
         const lightY = cy + Math.sin(angle * 0.5) * r * 0.25;
 
         const shadeGrad = mg.createRadialGradient(
           lightX,
           lightY,
-          r * 0.15,
+          r * 0.18,
           lightX,
           lightY,
           r * 1.55
         );
-        shadeGrad.addColorStop(0, "rgba(255, 244, 220, 0.05)");
+        shadeGrad.addColorStop(0, "rgba(255, 246, 224, 0.08)");
         shadeGrad.addColorStop(0.42, "rgba(0, 0, 0, 0)");
-        shadeGrad.addColorStop(0.68, "rgba(4, 8, 20, 0.34)");
-        shadeGrad.addColorStop(1, "rgba(2, 5, 14, 0.62)");
+        shadeGrad.addColorStop(0.7, "rgba(4, 8, 20, 0.24)");
+        shadeGrad.addColorStop(1, "rgba(2, 5, 14, 0.44)");
         mg.fillStyle = shadeGrad;
         mg.fillRect(cx - r, cy - r, r * 2, r * 2);
 
         // Soft spherical limb edge vignette
-        const limb = mg.createRadialGradient(cx, cy, r * 0.68, cx, cy, r);
+        const limb = mg.createRadialGradient(cx, cy, r * 0.72, cx, cy, r);
         limb.addColorStop(0, "rgba(0, 0, 0, 0)");
-        limb.addColorStop(1, "rgba(3, 7, 18, 0.52)");
+        limb.addColorStop(1, "rgba(3, 7, 18, 0.34)");
         mg.fillStyle = limb;
         mg.fillRect(cx - r, cy - r, r * 2, r * 2);
 
@@ -1195,27 +1195,10 @@ export function EarthGlobe({
       }
     });
 
-    // Very slow, calm Earth rotation while the sun shade rotates around it
-    const SPIN = 360 / 480;
-    let lastSpin = 0;
+    // Keep the Earth still so only the sun shade glides around it smoothly
     let loopId = 0;
 
-    function loop(ts: number) {
-      const dt = lastSpin ? Math.min(0.1, (ts - lastSpin) / 1000) : 0;
-      lastSpin = ts;
-      if (
-        !document.hidden &&
-        map.isStyleLoaded() &&
-        !selectedIdRef.current &&
-        !hoveredIdRef.current &&
-        !map.isMoving() &&
-        !map.dragPan.isActive()
-      ) {
-        const z = map.getZoom();
-        const c = map.getCenter();
-        const speed = SPIN / Math.pow(2, Math.max(0, z - 1.6));
-        map.jumpTo({ center: [c.lng + speed * dt, c.lat] });
-      }
+    function loop() {
       if (!document.hidden && map.isStyleLoaded() && !map.isMoving()) {
         paintSky();
       }
