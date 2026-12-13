@@ -804,7 +804,7 @@ export function EarthGlobe({
         !document.hidden &&
         map.isStyleLoaded() &&
         !selectedIdRef.current &&
-        !map.isEasing() &&
+        !map.isMoving() &&
         !map.dragPan.isActive()
       ) {
         const z = map.getZoom();
