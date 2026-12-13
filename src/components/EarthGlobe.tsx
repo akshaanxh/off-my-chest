@@ -27,7 +27,6 @@ export interface HoverPeekState {
 }
 
 const TO_RAD = Math.PI / 180;
-const NASA_BASE = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
 
 function rnd(s: string): number {
   let h = 2166136261;
@@ -106,7 +105,7 @@ function cloudPosFromCoords(
 }
 
 // Resolution of each generated cloud tile (soft fog, so this needn't be high)
-const CLOUD_TILE_SIZE = 160;
+const CLOUD_TILE_SIZE = 112;
 
 // Flat 2D "sprite" ambient clouds were replaced by the real cloud layer on the
 // globe. Flip to true to draw them again on top.
@@ -119,9 +118,50 @@ const BR = new Float32Array(256).map((_, v) =>
   Math.min(255, 255 * Math.pow(v / 255, 0.78) * 1.06)
 );
 
+let scratchCtx:
+  | OffscreenCanvasRenderingContext2D
+  | CanvasRenderingContext2D
+  | null = null;
+
+function getScratchCtx(size: number) {
+  if (scratchCtx) return scratchCtx;
+  if (typeof OffscreenCanvas !== "undefined") {
+    scratchCtx = new OffscreenCanvas(size, size).getContext("2d", {
+      willReadFrequently: true,
+    });
+  } else if (typeof document !== "undefined") {
+    const cv = document.createElement("canvas");
+    cv.width = size;
+    cv.height = size;
+    scratchCtx = cv.getContext("2d", { willReadFrequently: true });
+  }
+  return scratchCtx;
+}
+
+const fallbackCache: Partial<Record<"day" | "night", Promise<ImageBitmap>>> = {};
+
+function fallbackTileBitmap(isNight: boolean): Promise<ImageBitmap> {
+  const kind = isNight ? "night" : "day";
+  const existing = fallbackCache[kind];
+  if (existing) return existing;
+
+  const S = 16;
+  const img = new ImageData(S, S);
+  const d = img.data;
+  const [r, g, b] = isNight ? [2, 5, 14] : [12, 34, 72];
+  for (let i = 0; i < S * S; i++) {
+    d[i * 4] = r;
+    d[i * 4 + 1] = g;
+    d[i * 4 + 2] = b;
+    d[i * 4 + 3] = 255;
+  }
+  const p = createImageBitmap(img);
+  fallbackCache[kind] = p;
+  return p;
+}
+
 async function nasaTile(
   layer: string,
-  ext: string,
   z: number,
   x: number,
   y: number
@@ -130,21 +170,25 @@ async function nasaTile(
   const cached = tileImgCache.get(key);
   if (cached) return cached;
 
-  const p = fetch(
-    `${NASA_BASE}/${layer}/default/GoogleMapsCompatible_Level8/${z}/${y}/${x}.${ext}`
-  )
+  const isNight = layer === "VIIRS_Black_Marble";
+  const p = fetch(`/api/earth-tile/${layer}/${z}/${x}/${y}`, {
+    signal: AbortSignal.timeout(7000),
+  })
     .then((r) => {
       if (!r.ok) throw new Error(String(r.status));
       return r.blob();
     })
-    .then((b) => createImageBitmap(b));
+    .then((b) => createImageBitmap(b))
+    .catch(() => {
+      tileImgCache.delete(key);
+      return fallbackTileBitmap(isNight);
+    });
 
   tileImgCache.set(key, p);
   if (tileImgCache.size > 450) {
     const firstKey = tileImgCache.keys().next().value;
     if (firstKey) tileImgCache.delete(firstKey);
   }
-  p.catch(() => tileImgCache.delete(key));
   return p;
 }
 
@@ -152,6 +196,7 @@ function ensureEarthProtocol() {
   if (protocolRegistered || typeof window === "undefined") return;
   protocolRegistered = true;
   maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+  maplibregl.setMaxParallelImageRequests(16);
 
   maplibregl.addProtocol("earth", async (params) => {
     const [z, x, y] = params.url
@@ -161,13 +206,12 @@ function ensureEarthProtocol() {
       .map(Number);
 
     const [day, night] = await Promise.all([
-      nasaTile("BlueMarble_NextGeneration", "jpeg", z, x, y),
-      nasaTile("VIIRS_Black_Marble", "png", z, x, y),
+      nasaTile("BlueMarble_NextGeneration", z, x, y),
+      nasaTile("VIIRS_Black_Marble", z, x, y),
     ]);
 
     const S = 256;
-    const cv = new OffscreenCanvas(S, S);
-    const g = cv.getContext("2d", { willReadFrequently: true });
+    const g = getScratchCtx(S);
     if (!g) throw new Error("2d context unavailable");
 
     g.drawImage(day, 0, 0, S, S);
@@ -175,7 +219,7 @@ function ensureEarthProtocol() {
     g.drawImage(night, 0, 0, S, S);
     const N = g.getImageData(0, 0, S, S);
 
-    const out = g.createImageData(S, S);
+    const out = new ImageData(S, S);
     const o = out.data;
     const dd = D.data;
     const nn = N.data;
@@ -255,9 +299,7 @@ function ensureEarthProtocol() {
       }
     }
 
-    g.putImageData(out, 0, 0);
-    const blob = await cv.convertToBlob({ type: "image/jpeg", quality: 0.9 });
-    return { data: await blob.arrayBuffer() };
+    return { data: await createImageBitmap(out) };
   });
 
   // Procedural cloud layer: a real raster layer on the globe (so it hugs the
@@ -272,12 +314,7 @@ function ensureEarthProtocol() {
 
     const S = CLOUD_TILE_SIZE;
     const px = renderCloudTile(z, x, y, S, sunNow());
-    const cv = new OffscreenCanvas(S, S);
-    const g = cv.getContext("2d");
-    if (!g) throw new Error("2d context unavailable");
-    g.putImageData(new ImageData(px, S, S), 0, 0);
-    const blob = await cv.convertToBlob({ type: "image/png" });
-    return { data: await blob.arrayBuffer() };
+    return { data: await createImageBitmap(new ImageData(px, S, S)) };
   });
 }
 
@@ -572,7 +609,9 @@ export function EarthGlobe({
     if (!container || !halo || mapRef.current) return;
 
     ensureEarthProtocol();
-    const wisps = buildWispTextures();
+    const wisps = SPRITE_AMBIENT_CLOUDS
+      ? buildWispTextures()
+      : { day: [], gold: [], night: [] };
     const hg = halo.getContext("2d");
 
     const step = () => Math.floor(Date.now() / 6e5);
@@ -592,20 +631,16 @@ export function EarthGlobe({
         sources: {
           earth: {
             type: "raster",
-            tileSize: 192,
+            tileSize: 288,
             maxzoom: 8,
             tiles: earthTiles(),
             attribution: "Earth: NASA Blue Marble & Black Marble",
           },
           clouds: {
             type: "raster",
-            tileSize: 256,
-            maxzoom: 4,
+            tileSize: 384,
+            maxzoom: 3,
             tiles: cloudTiles(),
-          },
-          omt: {
-            type: "vector",
-            url: "https://tiles.openfreemap.org/planet",
           },
         },
         sky: { "atmosphere-blend": 0 },
@@ -614,24 +649,7 @@ export function EarthGlobe({
             id: "earth",
             type: "raster",
             source: "earth",
-            paint: { "raster-fade-duration": 0 },
-          },
-          {
-            id: "borders",
-            type: "line",
-            source: "omt",
-            "source-layer": "boundary",
-            minzoom: 2.5,
-            filter: [
-              "all",
-              ["==", ["get", "admin_level"], 2],
-              ["!=", ["get", "maritime"], 1],
-            ],
-            paint: {
-              "line-color": "#ffffff",
-              "line-opacity": 0.22,
-              "line-width": 0.7,
-            },
+            paint: { "raster-fade-duration": 150 },
           },
           {
             // Fog + cloud shadows, glued to the surface so they rotate with
@@ -640,7 +658,7 @@ export function EarthGlobe({
             type: "raster",
             source: "clouds",
             paint: {
-              "raster-fade-duration": 500,
+              "raster-fade-duration": 250,
               "raster-opacity": [
                 "interpolate",
                 ["linear"],
@@ -657,6 +675,47 @@ export function EarthGlobe({
         ],
       },
     });
+
+    // Load country borders lazily only when zoomed in so initial load never stalls
+    let bordersAttached = false;
+    const attachBordersIfZoomed = () => {
+      if (bordersAttached || map.getZoom() < 2.2) return;
+      bordersAttached = true;
+      map.off("zoom", attachBordersIfZoomed);
+      const add = () => {
+        if (!map.getSource("omt")) {
+          map.addSource("omt", {
+            type: "vector",
+            url: "https://tiles.openfreemap.org/planet",
+          });
+        }
+        if (!map.getLayer("borders")) {
+          map.addLayer(
+            {
+              id: "borders",
+              type: "line",
+              source: "omt",
+              "source-layer": "boundary",
+              minzoom: 2.5,
+              filter: [
+                "all",
+                ["==", ["get", "admin_level"], 2],
+                ["!=", ["get", "maritime"], 1],
+              ],
+              paint: {
+                "line-color": "#ffffff",
+                "line-opacity": 0.22,
+                "line-width": 0.7,
+              },
+            },
+            "clouds"
+          );
+        }
+      };
+      if (map.isStyleLoaded()) add();
+      else map.once("load", add);
+    };
+    map.on("zoom", attachBordersIfZoomed);
 
     mapRef.current = map;
 
@@ -733,6 +792,22 @@ export function EarthGlobe({
         hg.fillRect(cx - r, cy + r * 1.08 - r, r * 2, r * 2);
         hg.restore();
       }
+
+      const baseSphere = hg.createRadialGradient(
+        cx - r * 0.28,
+        cy - r * 0.28,
+        r * 0.08,
+        cx,
+        cy,
+        r
+      );
+      baseSphere.addColorStop(0, "rgba(22, 56, 108, 0.96)");
+      baseSphere.addColorStop(0.65, "rgba(10, 26, 56, 0.98)");
+      baseSphere.addColorStop(1, "rgba(4, 11, 26, 1)");
+      hg.fillStyle = baseSphere;
+      hg.beginPath();
+      hg.arc(cx, cy, r * 0.99, 0, Math.PI * 2);
+      hg.fill();
 
       const g = hg.createRadialGradient(cx, cy, r * 0.96, cx, cy, r * 1.16);
       g.addColorStop(

@@ -215,8 +215,11 @@ export function SanctuaryApp() {
     } catch {
       // ignore
     }
+    let preloadTimer: ReturnType<typeof setTimeout> | null = null;
     if (!savedMuted) {
-      ambientAudio.preload();
+      preloadTimer = setTimeout(() => {
+        if (!soundMutedRef.current) ambientAudio.preload();
+      }, 1800);
     }
 
     let requested = false;
@@ -236,6 +239,7 @@ export function SanctuaryApp() {
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
     return () => {
+      if (preloadTimer) clearTimeout(preloadTimer);
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
     };
