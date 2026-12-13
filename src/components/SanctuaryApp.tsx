@@ -5,7 +5,7 @@ import { AuthModal, UserProfile } from "./AuthModal";
 import { CrisisModal } from "./CrisisModal";
 import { EarthGlobe, GlobePost, HoverPeekState } from "./EarthGlobe";
 import { BlockedScreen, StrikeModal } from "./StrikeModal";
-import { ambientAudio } from "@/lib/ambientAudio";
+import { ambientAudio, IN_THE_POOL_URL } from "@/lib/ambientAudio";
 
 interface ThreadSummary {
   id: string;
@@ -135,6 +135,7 @@ export function SanctuaryApp() {
   // Theme (Dark = Moonlight Glass default, Light = Daytime Sky)
   const [isLight, setIsLight] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
+  const soundMutedRef = useRef(false);
 
   // Modals & Popovers
   const [showAuth, setShowAuth] = useState(false);
@@ -204,24 +205,36 @@ export function SanctuaryApp() {
     document.documentElement.classList.toggle("light", isLight);
   }, [isLight]);
 
-  // Start soft ambient audio on first interaction unless muted
+  // Start soft "in the pool" YouTube loop on first interaction unless muted
   useEffect(() => {
     let savedMuted = false;
     try {
       savedMuted = localStorage.getItem("omc_sound_muted") === "true";
       setSoundMuted(savedMuted);
+      soundMutedRef.current = savedMuted;
     } catch {
       // ignore
     }
-    if (savedMuted) return;
+    if (!savedMuted) {
+      ambientAudio.preload();
+    }
 
+    let requested = false;
     const unlock = () => {
-      ambientAudio.start();
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
+      if (soundMutedRef.current) return;
+      if (!requested) {
+        requested = true;
+        ambientAudio.start();
+      } else {
+        ambientAudio.ensureStarted();
+      }
+      if (ambientAudio.isActivelyPlaying()) {
+        window.removeEventListener("pointerdown", unlock);
+        window.removeEventListener("keydown", unlock);
+      }
     };
-    window.addEventListener("pointerdown", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
     return () => {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
@@ -231,6 +244,7 @@ export function SanctuaryApp() {
   function toggleSound() {
     const nextMuted = !soundMuted;
     setSoundMuted(nextMuted);
+    soundMutedRef.current = nextMuted;
     try {
       localStorage.setItem("omc_sound_muted", String(nextMuted));
     } catch {
@@ -238,10 +252,10 @@ export function SanctuaryApp() {
     }
     if (nextMuted) {
       ambientAudio.stop();
-      showToast("Ambient sound muted.");
+      showToast("Background music muted.");
     } else {
       ambientAudio.start();
-      showToast("Soft ambient sound playing.");
+      showToast('"in the pool" (soft part) playing.');
     }
   }
 
@@ -918,7 +932,11 @@ export function SanctuaryApp() {
 
             <button
               onClick={toggleSound}
-              title={soundMuted ? "Unmute soft ambient sound" : "Mute ambient sound"}
+              title={
+                soundMuted
+                  ? 'Unmute "in the pool" (soft part)'
+                  : 'Mute "in the pool"'
+              }
               className="glass-surface flex h-9 w-9 items-center justify-center rounded-[12px] text-sm transition hover:scale-105"
             >
               {soundMuted ? "🔇" : "🔊"}
@@ -1295,6 +1313,18 @@ export function SanctuaryApp() {
           </div>
         </div>
       </div>
+
+      {/* Subtle YouTube Soundtrack Attribution */}
+      <a
+        href={IN_THE_POOL_URL}
+        target="_blank"
+        rel="noreferrer"
+        title='Playing soft part (0:00-1:22) of "in the pool" — Kensuke Ushio via YouTube'
+        className="glass-surface fixed bottom-3 left-3.5 z-[3] hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] opacity-55 transition hover:opacity-95 lg:inline-flex"
+      >
+        <span>{soundMuted ? "♪" : "♫"}</span>
+        <span>in the pool · soft part</span>
+      </a>
 
       {/* Warm Support Notification Card */}
       {warmAlert && (
