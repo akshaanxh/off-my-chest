@@ -737,15 +737,86 @@ export function EarthGlobe({
       const base = 46 * k;
       const now2 = Date.now();
 
-      const glowAt = (x: number, y: number, strength: number, scale = 1.65) => {
-        const pr = Math.max(30, base * scale);
+      const glowAt = (
+        x: number,
+        y: number,
+        strength: number,
+        scale = 1.65,
+        warmTint = false
+      ) => {
+        const pr = Math.max(36, base * scale);
         const grd = mg.createRadialGradient(x, y, 0, x, y, pr);
-        grd.addColorStop(0, `rgba(255,255,255,${0.62 * strength})`);
-        grd.addColorStop(0.42, `rgba(255,248,228,${0.26 * strength})`);
+        grd.addColorStop(0, `rgba(255,255,255,${0.82 * strength})`);
+        grd.addColorStop(
+          0.28,
+          warmTint
+            ? `rgba(255,236,196,${0.48 * strength})`
+            : `rgba(220,238,255,${0.42 * strength})`
+        );
+        grd.addColorStop(
+          0.62,
+          warmTint
+            ? `rgba(244,196,146,${0.18 * strength})`
+            : `rgba(140,185,255,${0.16 * strength})`
+        );
         grd.addColorStop(1, "rgba(255,255,255,0)");
         mg.fillStyle = grd;
         mg.fillRect(x - pr, y - pr, pr * 2, pr * 2);
       };
+
+      // 0. Inner spherical shadow + foggy atmospheric veil clipped to the Earth globe
+      const { cx, cy, r } = getGlobeScreenGeometry();
+      if (r > 20 && z < 4.5) {
+        mg.save();
+        mg.beginPath();
+        mg.arc(cx, cy, r * 1.005, 0, Math.PI * 2);
+        mg.clip();
+
+        // Spherical limb fade / shadow so the Earth curves softly into space
+        const limb = mg.createRadialGradient(cx, cy, r * 0.52, cx, cy, r * 1.02);
+        limb.addColorStop(0, "rgba(0, 0, 0, 0)");
+        limb.addColorStop(0.72, "rgba(4, 8, 20, 0.22)");
+        limb.addColorStop(0.92, "rgba(3, 7, 18, 0.56)");
+        limb.addColorStop(1, isLightRef.current ? "rgba(210, 225, 245, 0.45)" : "rgba(6, 12, 28, 0.82)");
+        mg.fillStyle = limb;
+        mg.fillRect(cx - r * 1.05, cy - r * 1.05, r * 2.1, r * 2.1);
+
+        // Soft drifting foggy haze wrapped inside the Earth sphere
+        const fogShift = ((now2 / 40000) % 1) * r * 0.5;
+        const fog1 = mg.createRadialGradient(
+          cx - r * 0.25 + fogShift,
+          cy - r * 0.15,
+          r * 0.08,
+          cx - r * 0.25 + fogShift,
+          cy - r * 0.15,
+          r * 0.78
+        );
+        fog1.addColorStop(
+          0,
+          isLightRef.current ? "rgba(255,255,255,0.22)" : "rgba(185,210,245,0.12)"
+        );
+        fog1.addColorStop(1, "rgba(185,210,245,0)");
+        mg.fillStyle = fog1;
+        mg.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        const fog2 = mg.createRadialGradient(
+          cx + r * 0.3 - fogShift * 0.8,
+          cy + r * 0.22,
+          r * 0.05,
+          cx + r * 0.3 - fogShift * 0.8,
+          cy + r * 0.22,
+          r * 0.72
+        );
+        fog2.addColorStop(
+          0,
+          isLightRef.current ? "rgba(255,255,255,0.18)" : "rgba(210,225,255,0.09)"
+        );
+        fog2.addColorStop(1, "rgba(210,225,255,0)");
+        mg.fillStyle = fog2;
+        mg.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        mg.restore();
+      }
 
       const drawWisp = (
         lon: number,
@@ -782,6 +853,25 @@ export function EarthGlobe({
 
         const s = base * sz;
         const a = edge * alphaBoost;
+
+        // Soft cast shadow onto the Earth surface below each cloud
+        if (alphaBoost > 1.1) {
+          mg.save();
+          const shR = s * 0.85;
+          const shGrad = mg.createRadialGradient(
+            p.x + 5,
+            p.y + 7,
+            0,
+            p.x + 5,
+            p.y + 7,
+            shR
+          );
+          shGrad.addColorStop(0, `rgba(3, 6, 16, ${(0.34 * edge).toFixed(2)})`);
+          shGrad.addColorStop(1, "rgba(3, 6, 16, 0)");
+          mg.fillStyle = shGrad;
+          mg.fillRect(p.x + 5 - shR, p.y + 7 - shR, shR * 2, shR * 2);
+          mg.restore();
+        }
 
         mg.save();
         mg.translate(p.x, p.y);
@@ -852,10 +942,17 @@ export function EarthGlobe({
         if (p) {
           const isSelected = post.id === selectedIdRef.current;
           const isHovered = post.id === hoveredIdRef.current;
+          const needsHelp = post.allowReplies && post.replyCount === 0;
           if (isSelected || isHovered) {
-            glowAt(p.x, p.y, 0.85 + 0.15 * Math.sin(now2 / 450), 2.0);
+            glowAt(p.x, p.y, 0.95 + 0.15 * Math.sin(now2 / 400), 2.3, true);
           } else {
-            glowAt(p.x, p.y, 0.38 + 0.12 * Math.sin(now2 / 900), 1.3);
+            glowAt(
+              p.x,
+              p.y,
+              (needsHelp ? 0.62 : 0.45) + 0.18 * Math.sin(now2 / 800 + born),
+              needsHelp ? 1.75 : 1.4,
+              needsHelp
+            );
           }
           realDrawn.push({ x: p.x, y: p.y, post });
         }
