@@ -155,6 +155,7 @@ async function nasaTile(
 function ensureEarthProtocol() {
   if (protocolRegistered || typeof window === "undefined") return;
   protocolRegistered = true;
+  maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
   maplibregl.addProtocol("earth", async (params) => {
     const [z, x, y] = params.url
@@ -809,25 +810,25 @@ export function EarthGlobe({
         x: number,
         y: number,
         strength: number,
-        scale = 1.85,
+        scale = 0.52,
         warmTint = false
       ) => {
-        const pr = Math.max(44, base * scale);
+        const pr = Math.max(10, base * scale);
         mg.save();
         mg.globalCompositeOperation = "lighter";
         const grd = mg.createRadialGradient(x, y, 0, x, y, pr);
-        grd.addColorStop(0, `rgba(255,252,238,${0.85 * strength})`);
+        grd.addColorStop(0, `rgba(255,250,234,${0.62 * strength})`);
         grd.addColorStop(
-          0.22,
+          0.3,
           warmTint
-            ? `rgba(255,232,175,${0.58 * strength})`
-            : `rgba(255,242,208,${0.48 * strength})`
+            ? `rgba(255,226,170,${0.34 * strength})`
+            : `rgba(255,240,208,${0.26 * strength})`
         );
         grd.addColorStop(
-          0.55,
+          0.65,
           warmTint
-            ? `rgba(244,190,130,${0.25 * strength})`
-            : `rgba(220,234,255,${0.2 * strength})`
+            ? `rgba(244,190,130,${0.1 * strength})`
+            : `rgba(220,234,255,${0.08 * strength})`
         );
         grd.addColorStop(1, "rgba(255,255,255,0)");
         mg.fillStyle = grd;
@@ -835,84 +836,9 @@ export function EarthGlobe({
         mg.restore();
       };
 
-      // Update live rotating sun every frame for smooth terminator sweep
+      // Update live rotating sun every frame
       sun = sunNow(now2);
-
-      // 0. Live rotating sun-shade + spherical limb fade + drifting smoke/fog clipped to globe
-      const { cx, cy, r } = getGlobeScreenGeometry();
-      if (r > 20 && z < 4.5) {
-        mg.save();
-        mg.beginPath();
-        mg.arc(cx, cy, r * 1.005, 0, Math.PI * 2);
-        mg.clip();
-
-        // Real-time smooth rotating sun-shade terminator overlay
-        const dLonRad = (sun.lon - ctr.lng) * TO_RAD;
-        const sunScreenX = cx + Math.sin(dLonRad) * r * 0.85;
-        const sunScreenY = cy - Math.sin(sun.dec - ctr.lat * TO_RAD) * r * 0.45;
-        const sunGlow = mg.createRadialGradient(
-          sunScreenX,
-          sunScreenY,
-          r * 0.15,
-          sunScreenX,
-          sunScreenY,
-          r * 1.45
-        );
-        sunGlow.addColorStop(0, "rgba(255, 246, 224, 0.08)");
-        sunGlow.addColorStop(0.55, "rgba(255, 200, 140, 0.03)");
-        sunGlow.addColorStop(0.75, "rgba(4, 9, 24, 0.28)");
-        sunGlow.addColorStop(1, "rgba(2, 5, 14, 0.56)");
-        mg.fillStyle = sunGlow;
-        mg.fillRect(cx - r * 1.1, cy - r * 1.1, r * 2.2, r * 2.2);
-
-        // Spherical limb fade / shadow so the Earth curves softly into space
-        const limb = mg.createRadialGradient(cx, cy, r * 0.52, cx, cy, r * 1.02);
-        limb.addColorStop(0, "rgba(0, 0, 0, 0)");
-        limb.addColorStop(0.72, "rgba(4, 8, 20, 0.24)");
-        limb.addColorStop(0.92, "rgba(3, 7, 18, 0.6)");
-        limb.addColorStop(
-          1,
-          isLightRef.current ? "rgba(210, 225, 245, 0.48)" : "rgba(6, 12, 28, 0.86)"
-        );
-        mg.fillStyle = limb;
-        mg.fillRect(cx - r * 1.05, cy - r * 1.05, r * 2.1, r * 2.1);
-
-        // Swirling smoke & foggy veil drifting across the Earth's surface
-        for (let si = 0; si < 5; si++) {
-          const tShift = ((now2 / (28000 + si * 7000) + si * 0.23) % 1.6) - 0.8;
-          const sx = cx + tShift * r * 1.25;
-          const sy = cy + Math.sin(si * 1.9 + now2 / 18000) * r * 0.48;
-          const sw = r * (0.95 + (si % 3) * 0.25);
-          const sh = r * (0.48 + (si % 2) * 0.18);
-          mg.save();
-          mg.translate(sx, sy);
-          mg.rotate(si * 0.5 + now2 / 90000);
-          mg.globalAlpha = isLightRef.current ? 0.26 : 0.22;
-          if (wisps.day[si % 8]) {
-            mg.drawImage(wisps.day[si % 8], -sw, -sh, sw * 2, sh * 2);
-          }
-          mg.restore();
-        }
-
-        const fogShift = ((now2 / 34000) % 1) * r * 0.5;
-        const fog1 = mg.createRadialGradient(
-          cx - r * 0.25 + fogShift,
-          cy - r * 0.15,
-          r * 0.08,
-          cx - r * 0.25 + fogShift,
-          cy - r * 0.15,
-          r * 0.82
-        );
-        fog1.addColorStop(
-          0,
-          isLightRef.current ? "rgba(255,255,255,0.26)" : "rgba(185,210,245,0.16)"
-        );
-        fog1.addColorStop(1, "rgba(185,210,245,0)");
-        mg.fillStyle = fog1;
-        mg.fillRect(cx - r, cy - r, r * 2, r * 2);
-
-        mg.restore();
-      }
+      const { cx, cy } = getGlobeScreenGeometry();
 
       const drawWisp = (
         lon: number,
@@ -1015,7 +941,7 @@ export function EarthGlobe({
         const wg = lg + (226 - lg) * gold * 0.6;
         const wb = lb + (186 - lb) * gold * 0.6;
 
-        const R = base * sz * 1.25;
+        const R = base * sz * 0.55;
         mg.save();
         mg.translate(p.x, p.y);
         if (squash < 0.995) {
@@ -1112,20 +1038,20 @@ export function EarthGlobe({
         const [bLon, bLat] = hashToCoords(post.id);
         const born = new Date(post.createdAt).getTime();
         const [lon, lat] = cloudPosFromCoords(bLon, bLat, post.id, born, now2);
-        const sz0 = 1.5 + rnd(post.id + "z") * 0.5;
+        const sz0 = 0.55 + rnd(post.id + "z") * 0.2;
         const p = drawPuff(lon, lat, post.id, sz0);
         if (p) {
           const isSelected = post.id === selectedIdRef.current;
           const isHovered = post.id === hoveredIdRef.current;
           const needsHelp = post.allowReplies && post.replyCount === 0;
           if (isSelected || isHovered) {
-            glowAt(p.x, p.y, 1.15 + 0.15 * Math.sin(now2 / 400), 2.5, true);
+            glowAt(p.x, p.y, 0.85 + 0.15 * Math.sin(now2 / 400), 0.72, true);
           } else {
             glowAt(
               p.x,
               p.y,
-              (needsHelp ? 0.82 : 0.65) + 0.2 * Math.sin(now2 / 750 + born),
-              needsHelp ? 2.0 : 1.7,
+              (needsHelp ? 0.65 : 0.48) + 0.14 * Math.sin(now2 / 750 + born),
+              needsHelp ? 0.54 : 0.44,
               needsHelp
             );
           }
@@ -1151,7 +1077,7 @@ export function EarthGlobe({
           const kPulse = (now2 - shimmer.t) / 1800;
           const target = realDrawn.find((d) => d.post.id === shimmer?.id);
           if (kPulse < 1 && target) {
-            glowAt(target.x, target.y, Math.sin(kPulse * Math.PI) * 1.05, 2.2);
+            glowAt(target.x, target.y, Math.sin(kPulse * Math.PI) * 0.75, 0.65);
           }
         }
       }
