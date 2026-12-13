@@ -5,6 +5,7 @@ import { AuthModal, UserProfile } from "./AuthModal";
 import { CrisisModal } from "./CrisisModal";
 import { EarthGlobe, GlobePost } from "./EarthGlobe";
 import { BlockedScreen, StrikeModal } from "./StrikeModal";
+import { ambientAudio } from "@/lib/ambientAudio";
 
 interface ThreadSummary {
   id: string;
@@ -133,6 +134,7 @@ export function SanctuaryApp() {
 
   // Theme (Dark = Moonlight Glass default, Light = Daytime Sky)
   const [isLight, setIsLight] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
 
   // Modals & Popovers
   const [showAuth, setShowAuth] = useState(false);
@@ -197,6 +199,47 @@ export function SanctuaryApp() {
   useEffect(() => {
     document.documentElement.classList.toggle("light", isLight);
   }, [isLight]);
+
+  // Start soft ambient audio on first interaction unless muted
+  useEffect(() => {
+    let savedMuted = false;
+    try {
+      savedMuted = localStorage.getItem("omc_sound_muted") === "true";
+      setSoundMuted(savedMuted);
+    } catch {
+      // ignore
+    }
+    if (savedMuted) return;
+
+    const unlock = () => {
+      ambientAudio.start();
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  function toggleSound() {
+    const nextMuted = !soundMuted;
+    setSoundMuted(nextMuted);
+    try {
+      localStorage.setItem("omc_sound_muted", String(nextMuted));
+    } catch {
+      // ignore
+    }
+    if (nextMuted) {
+      ambientAudio.stop();
+      showToast("Ambient sound muted.");
+    } else {
+      ambientAudio.start();
+      showToast("Soft ambient sound playing.");
+    }
+  }
 
   useEffect(() => {
     try {
@@ -866,6 +909,14 @@ export function SanctuaryApp() {
                 {notificationsEnabled ? "🔔" : "🔕"}
               </button>
             )}
+
+            <button
+              onClick={toggleSound}
+              title={soundMuted ? "Unmute soft ambient sound" : "Mute ambient sound"}
+              className="glass-surface flex h-9 w-9 items-center justify-center rounded-[12px] text-sm transition hover:scale-105"
+            >
+              {soundMuted ? "🔇" : "🔊"}
+            </button>
 
             <button
               onClick={() => setIsLight((v) => !v)}

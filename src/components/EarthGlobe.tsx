@@ -18,52 +18,327 @@ export interface GlobePost {
   myThreadId: string | null;
 }
 
-function hashToCoords(id: string): [number, number] {
-  let h1 = 2166136261;
-  let h2 = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    h1 ^= id.charCodeAt(i);
-    h1 = Math.imul(h1, 16777619);
-    h2 ^= id.charCodeAt(id.length - 1 - i);
-    h2 = Math.imul(h2, 16777619);
+const TO_RAD = Math.PI / 180;
+const NASA_BASE = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
+
+function rnd(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  const lng = ((Math.abs(h1) % 36000) / 100) - 180;
-  const lat = ((Math.abs(h2) % 12000) / 100) - 60;
-  return [lng, lat];
+  return (h >>> 0) / 4294967296;
 }
 
-function createCloudSvgElement(
-  isPicked: boolean,
-  isMine: boolean,
-  hasReplies: boolean
-): HTMLDivElement {
-  const wrap = document.createElement("div");
-  wrap.className = `cloud-marker relative select-none ${isPicked ? "picked" : ""}`;
-  wrap.style.width = "62px";
-  wrap.style.height = "42px";
-
-  const glowColor = isMine
-    ? "rgba(244, 196, 134, 0.9)"
-    : hasReplies
-      ? "rgba(154, 209, 194, 0.85)"
-      : "rgba(255, 255, 255, 0.88)";
-
-  wrap.innerHTML = `
-    <svg viewBox="0 0 80 54" width="62" height="42" style="overflow:visible; filter: drop-shadow(3px 8px 6px rgba(0,0,0,0.45));">
-      <path
-        d="M20 42h40a12 12 0 0 0 2-23.8A16 16 0 0 0 31 12a14 14 0 0 0-13.5 10.5A10 10 0 0 0 20 42Z"
-        fill="rgba(255,255,255,0.92)"
-        stroke="${glowColor}"
-        stroke-width="${isPicked ? "2.4" : "1.2"}"
-      />
-      <path
-        d="M24 38h33a9 9 0 0 0 1-17.9 12 12 0 0 0-23-4.6 10.5 10.5 0 0 0-10.2 7.8A7.5 7.5 0 0 0 24 38Z"
-        fill="rgba(255,255,255,0.98)"
-      />
-    </svg>
-  `;
-  return wrap;
+function smooth(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
+
+function sunNow(t = Date.now()) {
+  const d = (t - 946728000000) / 864e5;
+  const g = (357.529 + 0.98560028 * d) * TO_RAD;
+  const q = 280.459 + 0.98564736 * d;
+  const L =
+    (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * TO_RAD;
+  const e = (23.439 - 3.6e-7 * d) * TO_RAD;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const eot = 4 * ((((q - ra / TO_RAD) % 360) + 540) % 360 - 180);
+  const utcH = (((t / 36e5) % 24) + 24) % 24;
+  let lon = -15 * (utcH - 12 + eot / 60);
+  lon = ((lon + 540) % 360) - 180;
+  return { dec, lon };
+}
+
+function sunAt(lon: number, lat: number, s = sunNow()): number {
+  const p = lat * TO_RAD;
+  return (
+    Math.sin(p) * Math.sin(s.dec) +
+    Math.cos(p) * Math.cos(s.dec) * Math.cos((lon - s.lon) * TO_RAD)
+  );
+}
+
+function nightView(): [number, number] {
+  const lon = sunNow().lon + 180 + 38;
+  return [(((lon % 360) + 540) % 360) - 180, 22];
+}
+
+function hashToCoords(id: string): [number, number] {
+  const lon = rnd(id + ":lon") * 360 - 180;
+  const lat = rnd(id + ":lat") * 116 - 58;
+  return [lon, lat];
+}
+
+function wind(lat: number): number {
+  const a = Math.abs(lat);
+  const mid = smooth(18, 30, a) * (1 - smooth(58, 68, a));
+  return -0.6 * (1 - smooth(18, 30, a)) + mid - 0.25 * smooth(58, 68, a);
+}
+
+function cloudPos(
+  id: string,
+  bornMs: number,
+  t = Date.now()
+): [number, number] {
+  const [baseLon, baseLat] = hashToCoords(id);
+  const sp = 0.8 + rnd(id) * 0.5;
+  const ph = rnd(id + "p") * 6;
+  const sec = Math.max(0, (t - bornMs) / 1000);
+  const w = wind(baseLat) * sp;
+  const j = w * 22 * Math.min(1, sec / 86400);
+  const wx = 1.6 * (Math.sin(sec / (75 * sp) + ph) - Math.sin(ph));
+  const wy =
+    0.9 * (Math.sin(sec / (115 * sp) + ph * 1.7) - Math.sin(ph * 1.7));
+  const lat = Math.max(-72, Math.min(72, baseLat + wy));
+  const lon =
+    baseLon + j + wx / Math.max(0.35, Math.cos(lat * TO_RAD));
+  return [(((lon % 360) + 540) % 360) - 180, lat];
+}
+
+// Register NASA Blue Marble + Black Marble earth:// protocol once
+let protocolRegistered = false;
+const tileImgCache = new Map<string, Promise<ImageBitmap>>();
+const BR = new Float32Array(256).map((_, v) =>
+  Math.min(255, 255 * Math.pow(v / 255, 0.78) * 1.06)
+);
+
+async function nasaTile(
+  layer: string,
+  ext: string,
+  z: number,
+  x: number,
+  y: number
+): Promise<ImageBitmap> {
+  const key = `${layer}/${z}/${x}/${y}`;
+  const cached = tileImgCache.get(key);
+  if (cached) return cached;
+
+  const p = fetch(
+    `${NASA_BASE}/${layer}/default/GoogleMapsCompatible_Level8/${z}/${y}/${x}.${ext}`
+  )
+    .then((r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.blob();
+    })
+    .then((b) => createImageBitmap(b));
+
+  tileImgCache.set(key, p);
+  if (tileImgCache.size > 450) {
+    const firstKey = tileImgCache.keys().next().value;
+    if (firstKey) tileImgCache.delete(firstKey);
+  }
+  p.catch(() => tileImgCache.delete(key));
+  return p;
+}
+
+function ensureEarthProtocol() {
+  if (protocolRegistered || typeof window === "undefined") return;
+  protocolRegistered = true;
+
+  maplibregl.addProtocol("earth", async (params) => {
+    const [z, x, y] = params.url
+      .replace("earth://", "")
+      .split("?")[0]
+      .split("/")
+      .map(Number);
+
+    const [day, night] = await Promise.all([
+      nasaTile("BlueMarble_NextGeneration", "jpeg", z, x, y),
+      nasaTile("VIIRS_Black_Marble", "png", z, x, y),
+    ]);
+
+    const S = 256;
+    const cv = new OffscreenCanvas(S, S);
+    const g = cv.getContext("2d", { willReadFrequently: true });
+    if (!g) throw new Error("2d context unavailable");
+
+    g.drawImage(day, 0, 0, S, S);
+    const D = g.getImageData(0, 0, S, S);
+    g.drawImage(night, 0, 0, S, S);
+    const N = g.getImageData(0, 0, S, S);
+
+    const out = g.createImageData(S, S);
+    const o = out.data;
+    const dd = D.data;
+    const nn = N.data;
+    const sun = sunNow();
+    const n2 = Math.pow(2, z);
+    const sd = Math.sin(sun.dec);
+    const cd = Math.cos(sun.dec);
+
+    const cosCol = new Float32Array(S);
+    for (let px = 0; px < S; px++) {
+      cosCol[px] = Math.cos(
+        (((x + (px + 0.5) / S) / n2) * 360 - 180 - sun.lon) * TO_RAD
+      );
+    }
+
+    for (let py = 0; py < S; py++) {
+      const lat = Math.atan(
+        Math.sinh(Math.PI - (2 * Math.PI * (y + (py + 0.5) / S)) / n2)
+      );
+      const sp = Math.sin(lat) * sd;
+      const cp = Math.cos(lat) * cd;
+
+      for (let px = 0; px < S; px++) {
+        const cz = sp + cp * cosCol[px];
+        const i = (py * S + px) * 4;
+        const tDay = smooth(-0.07, 0.0, cz);
+        const light = 0.85 + 0.15 * smooth(0, 0.25, cz);
+        const warm = Math.exp(-Math.pow((cz - 0.01) / 0.04, 2)) * 0.45;
+        const dl = (dd[i] + dd[i + 1] + dd[i + 2]) / 765;
+        const sea = (1 - dl) * (1 - dl);
+
+        const r = BR[dd[i]] + 4 * sea;
+        const gg = BR[dd[i + 1]] + 14 * sea;
+        const b = BR[dd[i + 2]] + 30 * sea;
+        const lum = (nn[i] + nn[i + 1] + nn[i + 2]) / 765;
+        const nb = (1 - tDay) * (0.42 + 2.6 * lum * lum);
+
+        const L = (r + gg + b) / 3;
+        const sat = 1.14;
+        const rd = L + (r - L) * sat;
+        const gd = L + (gg - L) * sat;
+        const bd = L + (b - L) * sat;
+
+        const ocean = dd[i + 2] > dd[i] * 1.2 && dl < 0.33 ? 1 : 0;
+        const glint =
+          ocean *
+          tDay *
+          (Math.pow(Math.max(0, cz), 90) * 0.85 +
+            Math.pow(Math.max(0, cz), 9) * 0.1);
+        const moon = (1 - tDay) * 0.07;
+
+        o[i] = Math.min(
+          255,
+          rd * light * tDay * (1 + warm * 0.4) +
+            nn[i] * nb +
+            dd[i] * moon * 0.55 +
+            4 * (1 - tDay) +
+            255 * glint
+        );
+        o[i + 1] = Math.min(
+          255,
+          gd * light * tDay * (1 + warm * 0.12) +
+            nn[i + 1] * nb +
+            dd[i + 1] * moon * 0.75 +
+            7 * (1 - tDay) +
+            246 * glint
+        );
+        o[i + 2] = Math.min(
+          255,
+          bd * light * tDay * (1 - warm * 0.2) +
+            nn[i + 2] * nb +
+            dd[i + 2] * moon * 1.1 +
+            15 * (1 - tDay) +
+            228 * glint
+        );
+        o[i + 3] = 255;
+      }
+    }
+
+    g.putImageData(out, 0, 0);
+    const blob = await cv.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+    return { data: await blob.arrayBuffer() };
+  });
+}
+
+// Generate 8 FBM-noise cloud wisp textures × 3 lighting tints (day, gold, night)
+function buildWispTextures() {
+  const WISP = 160;
+  const wisps: Record<"day" | "gold" | "night", HTMLCanvasElement[]> = {
+    day: [],
+    gold: [],
+    night: [],
+  };
+  const tints: Record<"day" | "gold" | "night", [number, number, number]> = {
+    day: [255, 255, 255],
+    gold: [255, 214, 170],
+    night: [130, 146, 178],
+  };
+
+  const N = 64;
+  const grid = new Float32Array(N * N);
+
+  for (let v = 0; v < 8; v++) {
+    for (let i = 0; i < N * N; i++) grid[i] = rnd("g" + v + ":" + i);
+
+    const vn = (x: number, y: number) => {
+      const xi = Math.floor(x);
+      const yi = Math.floor(y);
+      const xf = x - xi;
+      const yf = y - yi;
+      const u = xf * xf * (3 - 2 * xf);
+      const w = yf * yf * (3 - 2 * yf);
+      const g = (a: number, b: number) =>
+        grid[(((b % N) + N) % N) * N + (((a % N) + N) % N)];
+      return (
+        (g(xi, yi) * (1 - u) + g(xi + 1, yi) * u) * (1 - w) +
+        (g(xi, yi + 1) * (1 - u) + g(xi + 1, yi + 1) * u) * w
+      );
+    };
+
+    const fbm = (x: number, y: number) => {
+      let s = 0;
+      let a = 0.5;
+      let f = 1;
+      for (let o = 0; o < 5; o++) {
+        s += a * vn(x * f, y * f);
+        f *= 2.03;
+        a *= 0.5;
+      }
+      return s;
+    };
+
+    const stretch = 0.55 + rnd("st" + v) * 0.3;
+    const ox = rnd("ox" + v) * 40;
+    const oy = rnd("oy" + v) * 40;
+    const alpha = new Float32Array(WISP * WISP);
+    const shade = new Float32Array(WISP * WISP);
+
+    for (let y = 0; y < WISP; y++) {
+      for (let x = 0; x < WISP; x++) {
+        const nx = (x / WISP - 0.5) * 2;
+        const ny = (y / WISP - 0.5) * 2 / stretch;
+        const d = Math.hypot(nx, ny);
+        const n = fbm(x / 22 + ox, y / 22 + oy);
+        const a = Math.max(0, Math.min(1, (n * 1.35 - d * 0.95 - 0.05) * 2.6));
+        alpha[y * WISP + x] = Math.pow(a, 1.15);
+        shade[y * WISP + x] = 0.82 + 0.18 * Math.min(1, n * 1.4);
+      }
+    }
+
+    for (const name of ["day", "gold", "night"] as const) {
+      const [R, G, B] = tints[name];
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = WISP;
+      const g = cv.getContext("2d");
+      if (!g) continue;
+      const img = g.createImageData(WISP, WISP);
+      const d = img.data;
+      for (let i = 0; i < WISP * WISP; i++) {
+        d[i * 4] = R * shade[i];
+        d[i * 4 + 1] = G * shade[i];
+        d[i * 4 + 2] = B * shade[i];
+        d[i * 4 + 3] = alpha[i] * 255;
+      }
+      g.putImageData(img, 0, 0);
+      wisps[name].push(cv);
+    }
+  }
+  return wisps;
+}
+
+// Ambient background cloud wisps (non-clickable natural weather cover)
+const AMBIENT_WISPS = Array.from({ length: 140 }, (_, i) => ({
+  id: "ambient-" + i,
+  born: Date.now() - Math.floor(rnd("ab" + i) * 86400000),
+  v: Math.floor(rnd("av" + i) * 8),
+  sz: 0.75 + rnd("az" + i) * 0.7,
+  rot: rnd("ar" + i) * Math.PI * 2,
+  sp: 0.8 + rnd("as" + i) * 0.5,
+}));
 
 interface EarthGlobeProps {
   posts: GlobePost[];
@@ -82,170 +357,136 @@ export function EarthGlobe({
 }: EarthGlobeProps) {
   const spaceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const haloCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const mistCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map());
-  const isInteractingRef = useRef(false);
+
+  const postsRef = useRef(posts);
+  postsRef.current = posts;
+  const selectedIdRef = useRef(selectedPostId);
+  selectedIdRef.current = selectedPostId;
+  const isLightRef = useRef(isLight);
+  isLightRef.current = isLight;
   const onSelectRef = useRef(onSelectPost);
   onSelectRef.current = onSelectPost;
 
-  // 1. Starfield (#space) & Atmospheric Halo (#halo) & Drifting Mist (#mist)
-  useEffect(() => {
-    const spaceCanvas = spaceCanvasRef.current;
-    const haloCanvas = haloCanvasRef.current;
-    const mistCanvas = mistCanvasRef.current;
-    if (!spaceCanvas || !haloCanvas || !mistCanvas) return;
+  const drawnRealRef = useRef<Array<{ x: number; y: number; post: GlobePost }>>(
+    []
+  );
 
-    const sCtx = spaceCanvas.getContext("2d");
-    const hCtx = haloCanvas.getContext("2d");
-    const mCtx = mistCanvas.getContext("2d");
-    if (!sCtx || !hCtx || !mCtx) return;
+  // 1. Portfolio-inspired 3D Parallax Twinkling Starfield (#space)
+  useEffect(() => {
+    const cv = spaceCanvasRef.current;
+    if (!cv) return;
+    const g = cv.getContext("2d");
+    if (!g) return;
 
     let animId = 0;
-    let width = window.innerWidth;
-    let height = window.innerHeight;
+    let W = 0;
+    let H = 0;
+    let mouseX = 0;
+    let mouseY = 0;
 
-    const stars = Array.from({ length: 160 }, () => ({
+    const temps = [
+      "170,190,255",
+      "205,215,255",
+      "245,245,255",
+      "255,245,235",
+      "255,222,180",
+    ];
+
+    const stars = Array.from({ length: 260 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      r: Math.random() * 1.3 + 0.3,
+      depth: 0.2 + Math.random() * 0.8,
+      r: 0.4 + Math.pow(Math.random(), 6) * 1.6,
+      col: temps[Math.floor(Math.random() * temps.length)],
       phase: Math.random() * Math.PI * 2,
-      speed: 0.008 + Math.random() * 0.015,
-    }));
-
-    const mistPuffs = Array.from({ length: 9 }, (_, i) => ({
-      x: (i / 9) * 1.2 - 0.1,
-      y: 0.2 + Math.random() * 0.6,
-      rx: 120 + Math.random() * 160,
-      ry: 40 + Math.random() * 60,
-      vx: 0.00012 + Math.random() * 0.00018,
-      alpha: 0.03 + Math.random() * 0.04,
+      speed: 0.008 + Math.random() * 0.02,
+      vx: (Math.random() - 0.5) * 0.00003,
+      vy: (Math.random() - 0.5) * 0.00002,
     }));
 
     function resize() {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      if (spaceCanvas) {
-        spaceCanvas.width = width;
-        spaceCanvas.height = height;
-      }
-      if (haloCanvas) {
-        haloCanvas.width = width;
-        haloCanvas.height = height;
-      }
-      if (mistCanvas) {
-        mistCanvas.width = width;
-        mistCanvas.height = height;
-      }
+      if (!cv) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = cv.width = Math.round(window.innerWidth * dpr);
+      H = cv.height = Math.round(window.innerHeight * dpr);
+    }
+
+    function onMouseMove(e: MouseEvent) {
+      mouseX = (e.clientX / window.innerWidth - 0.5) * 28;
+      mouseY = (e.clientY / window.innerHeight - 0.5) * 28;
     }
 
     resize();
     window.addEventListener("resize", resize);
+    window.addEventListener("mousemove", onMouseMove);
 
-    function drawFrame() {
-      const cx = width / 2;
-      const cy = height / 2;
-      const radius = Math.min(width, height) * 0.36;
+    function renderStars() {
+      if (!g) return;
+      g.clearRect(0, 0, W, H);
+      if (!isLightRef.current) {
+        g.fillStyle = "#000000";
+        g.fillRect(0, 0, W, H);
 
-      // Space stars (dark mode only)
-      sCtx!.clearRect(0, 0, width, height);
-      if (!isLight) {
-        for (const st of stars) {
-          st.phase += st.speed;
-          const alpha = 0.25 + 0.55 * ((Math.sin(st.phase) + 1) / 2);
-          sCtx!.fillStyle = `rgba(241, 244, 248, ${alpha.toFixed(2)})`;
-          sCtx!.beginPath();
-          sCtx!.arc(st.x * width, st.y * height, st.r, 0, Math.PI * 2);
-          sCtx!.fill();
+        for (const s of stars) {
+          s.phase += s.speed;
+          s.x = (s.x + s.vx + 1) % 1;
+          s.y = (s.y + s.vy + 1) % 1;
+
+          const px = s.x * W + mouseX * s.depth;
+          const py = s.y * H + mouseY * s.depth;
+          const alpha = 0.28 + 0.65 * ((Math.sin(s.phase) + 1) / 2);
+
+          g.fillStyle = `rgba(${s.col},${alpha.toFixed(2)})`;
+          g.beginPath();
+          g.arc(px, py, s.r, 0, Math.PI * 2);
+          g.fill();
+
+          if (s.r > 1.35) {
+            const gl = g.createRadialGradient(px, py, 0, px, py, s.r * 3.5);
+            gl.addColorStop(0, `rgba(${s.col},${(alpha * 0.35).toFixed(2)})`);
+            gl.addColorStop(1, `rgba(${s.col},0)`);
+            g.fillStyle = gl;
+            g.fillRect(
+              px - s.r * 3.5,
+              py - s.r * 3.5,
+              s.r * 7,
+              s.r * 7
+            );
+          }
         }
       }
-
-      // Atmospheric Halo & Light-mode ground shadow
-      hCtx!.clearRect(0, 0, width, height);
-      if (isLight) {
-        const shadowGrad = hCtx!.createRadialGradient(
-          cx,
-          cy + radius * 1.08,
-          radius * 0.08,
-          cx,
-          cy + radius * 1.08,
-          radius * 0.9
-        );
-        shadowGrad.addColorStop(0, "rgba(20, 40, 70, 0.22)");
-        shadowGrad.addColorStop(1, "rgba(20, 40, 70, 0)");
-        hCtx!.save();
-        hCtx!.translate(cx, cy + radius * 1.08);
-        hCtx!.scale(1.3, 0.22);
-        hCtx!.translate(-cx, -(cy + radius * 1.08));
-        hCtx!.fillStyle = shadowGrad;
-        hCtx!.beginPath();
-        hCtx!.arc(cx, cy + radius * 1.08, radius * 0.9, 0, Math.PI * 2);
-        hCtx!.fill();
-        hCtx!.restore();
-      } else {
-        const haloGrad = hCtx!.createRadialGradient(
-          cx,
-          cy,
-          radius * 0.78,
-          cx,
-          cy,
-          radius * 1.48
-        );
-        haloGrad.addColorStop(0, "rgba(62, 130, 247, 0.24)");
-        haloGrad.addColorStop(0.55, "rgba(40, 90, 190, 0.1)");
-        haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-        hCtx!.fillStyle = haloGrad;
-        hCtx!.fillRect(0, 0, width, height);
-      }
-
-      // Drifting macro mist (#mist)
-      mCtx!.clearRect(0, 0, width, height);
-      for (const puff of mistPuffs) {
-        puff.x += puff.vx;
-        if (puff.x > 1.25) puff.x = -0.25;
-        const px = puff.x * width;
-        const py = puff.y * height;
-        const g = mCtx!.createRadialGradient(px, py, 10, px, py, puff.rx);
-        g.addColorStop(
-          0,
-          isLight
-            ? `rgba(255, 255, 255, ${(puff.alpha * 1.4).toFixed(3)})`
-            : `rgba(220, 234, 255, ${puff.alpha.toFixed(3)})`
-        );
-        g.addColorStop(1, "rgba(255, 255, 255, 0)");
-        mCtx!.save();
-        mCtx!.translate(px, py);
-        mCtx!.scale(1, puff.ry / puff.rx);
-        mCtx!.translate(-px, -py);
-        mCtx!.fillStyle = g;
-        mCtx!.beginPath();
-        mCtx!.arc(px, py, puff.rx, 0, Math.PI * 2);
-        mCtx!.fill();
-        mCtx!.restore();
-      }
-
-      animId = requestAnimationFrame(drawFrame);
+      animId = requestAnimationFrame(renderStars);
     }
 
-    animId = requestAnimationFrame(drawFrame);
+    animId = requestAnimationFrame(renderStars);
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener("resize", resize);
+      window.removeEventListener("mousemove", onMouseMove);
     };
-  }, [isLight]);
+  }, []);
 
-  // 2. Initialize MapLibre GL 3D Globe
+  // 2. MapLibre GL 3D Globe (NASA Blue Marble + Black Marble + FBM Cloud Wisps + Dynamic Halo)
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container || mapRef.current) return;
+    const halo = haloCanvasRef.current;
+    if (!container || !halo || mapRef.current) return;
+
+    ensureEarthProtocol();
+    const wisps = buildWispTextures();
+    const hg = halo.getContext("2d");
+
+    const step = () => Math.floor(Date.now() / 6e5);
+    const earthTiles = () => [`earth://{z}/{x}/{y}?t=${step()}`];
 
     const map = new maplibregl.Map({
       container,
-      center: [20, 18],
+      center: nightView(),
       zoom: 1.55,
-      minZoom: 0.9,
-      maxZoom: 5.5,
+      minZoom: 1,
+      maxZoom: 5.8,
       attributionControl: { compact: true },
       style: {
         version: 8,
@@ -253,131 +494,349 @@ export function EarthGlobe({
         sources: {
           earth: {
             type: "raster",
-            tiles: [
-              "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-            ],
-            tileSize: 256,
+            tileSize: 192,
             maxzoom: 8,
-            attribution: "© Esri, Maxar, Earthstar Geographics",
+            tiles: earthTiles(),
+            attribution: "Earth: NASA Blue Marble & Black Marble",
+          },
+          omt: {
+            type: "vector",
+            url: "https://tiles.openfreemap.org/planet",
           },
         },
+        sky: { "atmosphere-blend": 0 },
         layers: [
           {
-            id: "earth-layer",
+            id: "earth",
             type: "raster",
             source: "earth",
+            paint: { "raster-fade-duration": 0 },
+          },
+          {
+            id: "borders",
+            type: "line",
+            source: "omt",
+            "source-layer": "boundary",
+            minzoom: 2.5,
+            filter: [
+              "all",
+              ["==", ["get", "admin_level"], 2],
+              ["!=", ["get", "maritime"], 1],
+            ],
             paint: {
-              "raster-brightness-min": 0.0,
-              "raster-brightness-max": 0.72,
-              "raster-saturation": -0.15,
-              "raster-contrast": 0.12,
+              "line-color": "#ffffff",
+              "line-opacity": 0.22,
+              "line-width": 0.7,
             },
           },
         ],
       },
     });
 
-    map.on("mousedown", () => {
-      isInteractingRef.current = true;
-    });
-    map.on("touchstart", () => {
-      isInteractingRef.current = true;
-    });
-    map.on("dragend", () => {
-      setTimeout(() => {
-        isInteractingRef.current = false;
-      }, 2500);
-    });
-
     mapRef.current = map;
 
-    const spinTimer = setInterval(() => {
-      if (!mapRef.current || isInteractingRef.current) return;
-      const center = mapRef.current.getCenter();
-      mapRef.current.setCenter([center.lng + 0.06, center.lat]);
-    }, 50);
+    const mist = document.createElement("canvas");
+    mist.id = "mist";
+    mist.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2";
+    map.getContainer().appendChild(mist);
+    const mg = mist.getContext("2d");
+
+    function sizeCanvases() {
+      const d = Math.min(2, window.devicePixelRatio || 1);
+      const el = map.getContainer();
+      mist.width = Math.round(el.clientWidth * d);
+      mist.height = Math.round(el.clientHeight * d);
+      mg?.setTransform(d, 0, 0, d, 0, 0);
+
+      if (halo) {
+        halo.width = Math.round(window.innerWidth * d);
+        halo.height = Math.round(window.innerHeight * d);
+        hg?.setTransform(d, 0, 0, d, 0, 0);
+      }
+    }
+
+    sizeCanvases();
+    window.addEventListener("resize", sizeCanvases);
+    map.on("resize", sizeCanvases);
+
+    function paintHalo() {
+      if (!halo || !hg) return;
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      hg.clearRect(0, 0, W, H);
+      if (map.getZoom() > 4.5) return;
+
+      const c = map.getCenter();
+      const cp = map.project(c);
+      const edge = map.project([
+        c.lng,
+        c.lat >= 0 ? c.lat - 89.5 : c.lat + 89.5,
+      ]);
+      const r = Math.hypot(edge.x - cp.x, edge.y - cp.y);
+      if (!(r > 20)) return;
+
+      const light = isLightRef.current;
+      if (light) {
+        const sh = hg.createRadialGradient(
+          cp.x,
+          cp.y + r * 1.08,
+          0,
+          cp.x,
+          cp.y + r * 1.08,
+          r * 0.95
+        );
+        sh.addColorStop(0, "rgba(40,45,60,.22)");
+        sh.addColorStop(1, "rgba(40,45,60,0)");
+        hg.save();
+        hg.translate(cp.x, cp.y + r * 1.08);
+        hg.scale(1, 0.18);
+        hg.translate(-cp.x, -(cp.y + r * 1.08));
+        hg.fillStyle = sh;
+        hg.fillRect(cp.x - r, cp.y + r * 1.08 - r, r * 2, r * 2);
+        hg.restore();
+      }
+
+      const g = hg.createRadialGradient(
+        cp.x,
+        cp.y,
+        r * 0.965,
+        cp.x,
+        cp.y,
+        r * 1.16
+      );
+      g.addColorStop(
+        0,
+        light ? "rgba(120,170,255,.55)" : "rgba(110,165,255,.75)"
+      );
+      g.addColorStop(
+        0.18,
+        light ? "rgba(140,185,255,.28)" : "rgba(90,145,255,.35)"
+      );
+      g.addColorStop(1, "rgba(80,130,255,0)");
+      hg.fillStyle = g;
+      hg.beginPath();
+      hg.arc(cp.x, cp.y, r * 1.16, 0, Math.PI * 2);
+      hg.fill();
+
+      const g2 = hg.createRadialGradient(cp.x, cp.y, r, cp.x, cp.y, r * 1.6);
+      g2.addColorStop(
+        0,
+        light ? "rgba(150,190,255,.10)" : "rgba(70,120,230,.12)"
+      );
+      g2.addColorStop(1, "rgba(70,120,230,0)");
+      hg.fillStyle = g2;
+      hg.beginPath();
+      hg.arc(cp.x, cp.y, r * 1.6, 0, Math.PI * 2);
+      hg.fill();
+    }
+
+    let sun = sunNow();
+    const sunTimer = setInterval(() => {
+      sun = sunNow();
+    }, 60000);
+
+    function paintSky() {
+      paintHalo();
+      if (!mg) return;
+      const W = mist.clientWidth;
+      const H = mist.clientHeight;
+      mg.clearRect(0, 0, W, H);
+
+      const z = map.getZoom();
+      const globe = z < 5;
+      const ctr = map.getCenter();
+      const cl0 = ctr.lng * TO_RAD;
+      const cp0 = ctr.lat * TO_RAD;
+      const cx0 = Math.cos(cp0) * Math.cos(cl0);
+      const cy0 = Math.cos(cp0) * Math.sin(cl0);
+      const cz0 = Math.sin(cp0);
+      const bounds = globe ? null : map.getBounds();
+
+      const k = Math.max(0.16, Math.min(1, (z - 0.2) / 4.2));
+      const base = 46 * k;
+      const now2 = Date.now();
+
+      const drawWisp = (
+        lon: number,
+        lat: number,
+        born: number,
+        v: number,
+        sz: number,
+        rot: number,
+        sp: number,
+        isReal: boolean,
+        isSelected: boolean
+      ) => {
+        const lo = lon * TO_RAD;
+        const la = lat * TO_RAD;
+        const cla = Math.cos(la);
+        const x = cla * Math.cos(lo);
+        const y = cla * Math.sin(lo);
+        const zz = Math.sin(la);
+
+        let edge = 1;
+        if (globe) {
+          const d = x * cx0 + y * cy0 + zz * cz0;
+          if (d < 0.25) return null;
+          edge = d < 0.55 ? (d - 0.25) / 0.3 : 1;
+        } else if (bounds && !bounds.contains([lon, lat])) {
+          return null;
+        }
+
+        const p = map.project([lon, lat]);
+        if (p.x < -80 || p.y < -80 || p.x > W + 80 || p.y > H + 80) return null;
+
+        const cz = sunAt(lon, lat, sun);
+        const day = smooth(-0.07, 0.0, cz);
+        const gold = Math.exp(-Math.pow((cz - 0.01) / 0.05, 2));
+
+        const s = base * sz * (isReal ? 1.55 : 1.05);
+        const a = edge * (isReal ? 1.45 : 0.72);
+
+        mg.save();
+        mg.translate(p.x, p.y);
+        mg.rotate(rot + ((now2 - born) / 1000) * 0.005 * (sp - 1.05));
+        if (day > 0.02 && wisps.day[v]) {
+          mg.globalAlpha = Math.min(1, a * 0.42 * day * (1 - gold * 0.6));
+          mg.drawImage(wisps.day[v], -s, -s * 0.6, s * 2, s * 1.2);
+        }
+        if (day < 0.98 && wisps.night[v]) {
+          mg.globalAlpha = Math.min(1, a * 0.28 * (1 - day));
+          mg.drawImage(wisps.night[v], -s, -s * 0.6, s * 2, s * 1.2);
+        }
+        if (gold > 0.05 && wisps.gold[v]) {
+          mg.globalAlpha = Math.min(1, a * 0.28 * gold);
+          mg.drawImage(wisps.gold[v], -s, -s * 0.6, s * 2, s * 1.2);
+        }
+        mg.restore();
+
+        if (isReal) {
+          const pr = Math.max(26, base * (isSelected ? 1.7 : 1.1));
+          const strength = isSelected
+            ? 0.8 + 0.2 * Math.sin(now2 / 500)
+            : 0.45 + 0.15 * Math.sin(now2 / 900);
+          const grd = mg.createRadialGradient(p.x, p.y, 0, p.x, p.y, pr);
+          grd.addColorStop(0, `rgba(255,255,255,${0.55 * strength})`);
+          grd.addColorStop(0.45, `rgba(255,250,235,${0.22 * strength})`);
+          grd.addColorStop(1, "rgba(255,255,255,0)");
+          mg.fillStyle = grd;
+          mg.fillRect(p.x - pr, p.y - pr, pr * 2, pr * 2);
+        }
+
+        return p;
+      };
+
+      // Draw ambient natural cloud cover
+      for (const aw of AMBIENT_WISPS) {
+        const [lon, lat] = cloudPos(aw.id, aw.born, now2);
+        drawWisp(lon, lat, aw.born, aw.v, aw.sz, aw.rot, aw.sp, false, false);
+      }
+
+      // Draw real user clouds on top
+      const realDrawn: Array<{ x: number; y: number; post: GlobePost }> = [];
+      for (const post of postsRef.current) {
+        const born = new Date(post.createdAt).getTime();
+        const [lon, lat] = cloudPos(post.id, born, now2);
+        const v = Math.floor(rnd(post.id + "v") * 8);
+        const sz = 0.85 + rnd(post.id + "z") * 0.45;
+        const rot = rnd(post.id + "r") * Math.PI * 2;
+        const sp = 0.8 + rnd(post.id) * 0.5;
+        const p = drawWisp(
+          lon,
+          lat,
+          born,
+          v,
+          sz,
+          rot,
+          sp,
+          true,
+          post.id === selectedIdRef.current
+        );
+        if (p) {
+          realDrawn.push({ x: p.x, y: p.y, post });
+        }
+      }
+      drawnRealRef.current = realDrawn;
+      mg.globalAlpha = 1;
+    }
+
+    map.on("render", paintSky);
+
+    // Hit-test clicks & hover cursor on real clouds
+    map.on("mousemove", (e) => {
+      const hit = drawnRealRef.current.some(
+        (d) => Math.hypot(d.x - e.point.x, d.y - e.point.y) < 42
+      );
+      map.getCanvas().style.cursor = hit ? "pointer" : "grab";
+    });
+
+    map.on("click", (e) => {
+      let best: { d: number; post: GlobePost } | null = null;
+      for (const item of drawnRealRef.current) {
+        const d = Math.hypot(item.x - e.point.x, item.y - e.point.y);
+        if (d < 46 && (!best || d < best.d)) {
+          best = { d, post: item.post };
+        }
+      }
+      if (best) {
+        const born = new Date(best.post.createdAt).getTime();
+        const [lon, lat] = cloudPos(best.post.id, born);
+        map.flyTo({
+          center: [lon, lat],
+          zoom: Math.max(map.getZoom(), 2.4),
+          speed: 0.9,
+          essential: true,
+        });
+        onSelectRef.current(best.post);
+      }
+    });
+
+    // Gentle Earth auto-spin (pauses when a card is open or user is dragging)
+    const SPIN = 360 / 300;
+    let lastSpin = 0;
+    let loopId = 0;
+
+    function loop(ts: number) {
+      const dt = lastSpin ? Math.min(0.1, (ts - lastSpin) / 1000) : 0;
+      lastSpin = ts;
+      if (
+        !document.hidden &&
+        map.isStyleLoaded() &&
+        !selectedIdRef.current &&
+        !map.isEasing() &&
+        !map.dragPan.isActive()
+      ) {
+        const z = map.getZoom();
+        const c = map.getCenter();
+        const speed = SPIN / Math.pow(2, Math.max(0, z - 1.6));
+        map.jumpTo({ center: [c.lng + speed * dt, c.lat] });
+      }
+      if (!document.hidden && map.isStyleLoaded() && !map.isMoving()) {
+        paintSky();
+      }
+      loopId = requestAnimationFrame(loop);
+    }
+
+    loopId = requestAnimationFrame(loop);
 
     return () => {
-      clearInterval(spinTimer);
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current.clear();
+      cancelAnimationFrame(loopId);
+      clearInterval(sunTimer);
+      window.removeEventListener("resize", sizeCanvases);
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
-  // Update Earth brightness for Dark vs Light mode
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    if (map.getLayer("earth-layer")) {
-      map.setPaintProperty(
-        "earth-layer",
-        "raster-brightness-max",
-        isLight ? 1.0 : 0.72
-      );
-    }
-  }, [isLight]);
-
-  // 3. Sync Floating Cloud Markers for every Post
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    const activeIds = new Set(posts.map((p) => p.id));
-
-    // Remove old markers
-    for (const [id, marker] of markersRef.current.entries()) {
-      if (!activeIds.has(id)) {
-        marker.remove();
-        markersRef.current.delete(id);
-      }
-    }
-
-    // Add or update markers
-    for (const post of posts) {
-      const isPicked = post.id === selectedPostId;
-      const existing = markersRef.current.get(post.id);
-      if (existing) {
-        const el = existing.getElement();
-        if (isPicked) el.classList.add("picked");
-        else el.classList.remove("picked");
-        continue;
-      }
-
-      const [lng, lat] = hashToCoords(post.id);
-      const el = createCloudSvgElement(
-        isPicked,
-        post.isMine,
-        post.replyCount > 0
-      );
-      el.addEventListener("click", (e) => {
-        e.stopPropagation();
-        isInteractingRef.current = true;
-        map.flyTo({
-          center: [lng, lat],
-          zoom: Math.max(map.getZoom(), 2.4),
-          speed: 0.9,
-          essential: true,
-        });
-        onSelectRef.current(post);
-      });
-
-      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
-        .setLngLat([lng, lat])
-        .addTo(map);
-
-      markersRef.current.set(post.id, marker);
-    }
-  }, [posts, selectedPostId]);
-
-  // 4. Fly to selected post when triggered externally (e.g. "random cloud")
+  // Fly to selected post when triggered by "random cloud" or "find on globe"
   useEffect(() => {
     if (!selectedPostId || !mapRef.current || flyTrigger === 0) return;
-    const [lng, lat] = hashToCoords(selectedPostId);
-    isInteractingRef.current = true;
+    const post = postsRef.current.find((p) => p.id === selectedPostId);
+    if (!post) return;
+    const [lon, lat] = cloudPos(post.id, new Date(post.createdAt).getTime());
     mapRef.current.flyTo({
-      center: [lng, lat],
+      center: [lon, lat],
       zoom: 2.6,
       speed: 0.85,
       essential: true,
@@ -400,10 +859,6 @@ export function EarthGlobe({
         className="pointer-events-none fixed inset-0 z-0"
       />
       <div ref={mapContainerRef} className="fixed inset-0 z-[1] h-full w-full" />
-      <canvas
-        ref={mistCanvasRef}
-        className="pointer-events-none fixed inset-0 z-[2]"
-      />
     </>
   );
 }
