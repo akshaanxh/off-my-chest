@@ -207,9 +207,9 @@ export function renderCloudTile(
       const wy = perlin(vx * 1.4 + 9.7, vy * 1.4 + 4.4, vz * 1.4 + 2.9);
 
       // 1. Cloud body + light atmospheric mist
-      const body = density(vx, vy, vz, cover, wx, wy, 4);
+      const body = density(vx, vy, vz, cover, wx, wy, 5);
       const smokeNoise =
-        fbm(vx * 1.15 + wy * 0.45 + 3.1, vy * 1.15 - wx * 0.45 + 7.4, vz * 1.15 + 1.8, 2) *
+        fbm(vx * 1.15 + wy * 0.45 + 3.1, vy * 1.15 - wx * 0.45 + 7.4, vz * 1.15 + 1.8, 3) *
           0.5 +
         0.5;
       const smoke = 0.05 * smooth(0.36, 0.8, smokeNoise);
@@ -226,7 +226,7 @@ export function renderCloudTile(
         cover,
         wx,
         wy,
-        2
+        3
       );
 
       const off = 0.05;
@@ -237,7 +237,7 @@ export function renderCloudTile(
         cover,
         wx,
         wy,
-        1
+        2
       );
 
       let shade = 0.8 + 2.4 * (D - Dsun);

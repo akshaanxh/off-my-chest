@@ -105,7 +105,7 @@ function cloudPosFromCoords(
 }
 
 // Resolution of each generated cloud tile (soft fog, so this needn't be high)
-const CLOUD_TILE_SIZE = 112;
+const CLOUD_TILE_SIZE = 160;
 
 // Flat 2D "sprite" ambient clouds were replaced by the real cloud layer on the
 // globe. Flip to true to draw them again on top.
@@ -196,7 +196,7 @@ function ensureEarthProtocol() {
   if (protocolRegistered || typeof window === "undefined") return;
   protocolRegistered = true;
   maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
-  maplibregl.setMaxParallelImageRequests(16);
+  maplibregl.setMaxParallelImageRequests(24);
 
   maplibregl.addProtocol("earth", async (params) => {
     const [z, x, y] = params.url
@@ -312,6 +312,7 @@ function ensureEarthProtocol() {
       .split("/")
       .map(Number);
 
+    await new Promise((r) => setTimeout(r, 0));
     const S = CLOUD_TILE_SIZE;
     const px = renderCloudTile(z, x, y, S, sunNow());
     return { data: await createImageBitmap(new ImageData(px, S, S)) };
@@ -629,26 +630,26 @@ export function EarthGlobe({
         version: 8,
         projection: { type: "globe" },
         sources: {
-          earth: {
+          "earth-base": {
             type: "raster",
-            tileSize: 288,
-            maxzoom: 8,
+            tileSize: 512,
+            maxzoom: 1,
             tiles: earthTiles(),
             attribution: "Earth: NASA Blue Marble & Black Marble",
           },
           clouds: {
             type: "raster",
-            tileSize: 384,
-            maxzoom: 3,
+            tileSize: 256,
+            maxzoom: 4,
             tiles: cloudTiles(),
           },
         },
         sky: { "atmosphere-blend": 0 },
         layers: [
           {
-            id: "earth",
+            id: "earth-base",
             type: "raster",
-            source: "earth",
+            source: "earth-base",
             paint: { "raster-fade-duration": 150 },
           },
           {
@@ -658,7 +659,7 @@ export function EarthGlobe({
             type: "raster",
             source: "clouds",
             paint: {
-              "raster-fade-duration": 250,
+              "raster-fade-duration": 300,
               "raster-opacity": [
                 "interpolate",
                 ["linear"],
@@ -675,6 +676,55 @@ export function EarthGlobe({
         ],
       },
     });
+
+    // Progressive HD upgrade: 4 base tiles (z=1) render the globe immediately,
+    // then full-res (tileSize: 192 -> z=3+) NASA tiles fade in right on top.
+    let disposed = false;
+    let hdAttached = false;
+    const attachHdEarth = () => {
+      if (disposed || hdAttached) return;
+      hdAttached = true;
+      clearTimeout(hdTimer);
+      map.off("sourcedata", onBaseSourceData);
+      const applyHd = () => {
+        if (disposed) return;
+        if (!map.getSource("earth")) {
+          map.addSource("earth", {
+            type: "raster",
+            tileSize: 192,
+            maxzoom: 8,
+            tiles: earthTiles(),
+            attribution: "Earth: NASA Blue Marble & Black Marble",
+          });
+        }
+        if (!map.getLayer("earth")) {
+          const beforeId = map.getLayer("borders")
+            ? "borders"
+            : map.getLayer("clouds")
+            ? "clouds"
+            : undefined;
+          map.addLayer(
+            {
+              id: "earth",
+              type: "raster",
+              source: "earth",
+              paint: { "raster-fade-duration": 350 },
+            },
+            beforeId
+          );
+        }
+      };
+      if (map.isStyleLoaded()) applyHd();
+      else map.once("load", applyHd);
+    };
+
+    const onBaseSourceData = (e: maplibregl.MapSourceDataEvent) => {
+      if (e.sourceId === "earth-base" && map.isSourceLoaded("earth-base")) {
+        attachHdEarth();
+      }
+    };
+    map.on("sourcedata", onBaseSourceData);
+    const hdTimer = window.setTimeout(attachHdEarth, 1500);
 
     // Load country borders lazily only when zoomed in so initial load never stalls
     let bordersAttached = false;
@@ -1261,6 +1311,9 @@ export function EarthGlobe({
     loopId = requestAnimationFrame(loop);
 
     return () => {
+      disposed = true;
+      clearTimeout(hdTimer);
+      map.off("sourcedata", onBaseSourceData);
       cancelAnimationFrame(loopId);
       clearInterval(sunTimer);
       window.removeEventListener("resize", sizeCanvases);
