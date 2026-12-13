@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
 import * as THREE from "three";
+import { renderCloudTile } from "@/lib/cloudLayer";
 
 export interface GlobePost {
   id: string;
@@ -103,6 +104,13 @@ function cloudPosFromCoords(
     baseLon + j + wx / Math.max(0.35, Math.cos(lat * TO_RAD));
   return [(((lon % 360) + 540) % 360) - 180, lat];
 }
+
+// Resolution of each generated cloud tile (soft fog, so this needn't be high)
+const CLOUD_TILE_SIZE = 160;
+
+// Flat 2D "sprite" ambient clouds were replaced by the real cloud layer on the
+// globe. Flip to true to draw them again on top.
+const SPRITE_AMBIENT_CLOUDS = false;
 
 // Register NASA Blue Marble + Black Marble earth:// protocol once
 let protocolRegistered = false;
@@ -250,6 +258,26 @@ function ensureEarthProtocol() {
     const blob = await cv.convertToBlob({ type: "image/jpeg", quality: 0.9 });
     return { data: await blob.arrayBuffer() };
   });
+
+  // Procedural cloud layer: a real raster layer on the globe (so it hugs the
+  // Earth's surface and rotates with it), with soft fog, self-shading and
+  // ground shadows baked in. See src/lib/cloudLayer.ts.
+  maplibregl.addProtocol("clouds", async (params) => {
+    const [z, x, y] = params.url
+      .replace("clouds://", "")
+      .split("?")[0]
+      .split("/")
+      .map(Number);
+
+    const S = CLOUD_TILE_SIZE;
+    const px = renderCloudTile(z, x, y, S, sunNow());
+    const cv = new OffscreenCanvas(S, S);
+    const g = cv.getContext("2d");
+    if (!g) throw new Error("2d context unavailable");
+    g.putImageData(new ImageData(px, S, S), 0, 0);
+    const blob = await cv.convertToBlob({ type: "image/png" });
+    return { data: await blob.arrayBuffer() };
+  });
 }
 
 // Generate 8 rich, billowy FBM-noise cloud wisp textures × 3 lighting tints
@@ -341,8 +369,6 @@ function buildWispTextures() {
   return wisps;
 }
 
-// 65 tight multi-wisp weather systems (× 9 overlapping wisps each = 585 wisps)
-// so clouds merge into soft, cottony, realistic satellite cloud bands like letitfloat.me
 const CLOUD_SYSTEMS: Array<[number, number]> = [
   [-124, 46],
   [-105, 36],
@@ -394,7 +420,6 @@ const CLOUD_SYSTEMS: Array<[number, number]> = [
 const AMBIENT_WISPS = CLOUD_SYSTEMS.flatMap(([hubLon, hubLat], hi) =>
   Array.from({ length: 9 }, (_, wi) => {
     const idx = hi * 9 + wi;
-    // Tightly clustered (±4.5° lon, ±2.4° lat) so overlapping FBM textures form real cloud banks
     const dLon = (rnd("dl" + idx) - 0.5) * 9.5;
     const dLat = (rnd("da" + idx) - 0.5) * 4.8;
     return {
@@ -539,7 +564,7 @@ export function EarthGlobe({
     };
   }, []);
 
-  // 2. MapLibre GL 3D Globe (NASA Blue/Black Marble + Layered Cloud Banks + Glowy Shimmer)
+  // 2. MapLibre GL 3D Globe (NASA Blue/Black Marble + Procedural Cloud Layer + Message Glows)
   useEffect(() => {
     const container = mapContainerRef.current;
     const halo = haloCanvasRef.current;
@@ -570,6 +595,12 @@ export function EarthGlobe({
             tiles: earthTiles(),
             attribution: "Earth: NASA Blue Marble & Black Marble",
           },
+          clouds: {
+            type: "raster",
+            tileSize: 256,
+            maxzoom: 4,
+            tiles: [`clouds://{z}/{x}/{y}?t=${step()}`],
+          },
           omt: {
             type: "vector",
             url: "https://tiles.openfreemap.org/planet",
@@ -598,6 +629,27 @@ export function EarthGlobe({
               "line-color": "#ffffff",
               "line-opacity": 0.22,
               "line-width": 0.7,
+            },
+          },
+          {
+            // Fog + cloud shadows, glued to the surface so they rotate with
+            // the Earth. Thins out as you zoom in so the map stays readable.
+            id: "clouds",
+            type: "raster",
+            source: "clouds",
+            paint: {
+              "raster-fade-duration": 500,
+              "raster-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                0,
+                1,
+                3.2,
+                0.95,
+                5.8,
+                0.28,
+              ],
             },
           },
         ],
@@ -631,7 +683,6 @@ export function EarthGlobe({
     window.addEventListener("resize", sizeCanvases);
     map.on("resize", sizeCanvases);
 
-    // Exact perspective silhouette radius of the MapLibre 3D globe
     function getGlobeScreenGeometry() {
       const c = map.getCenter();
       const cp = map.project(c);
@@ -642,7 +693,6 @@ export function EarthGlobe({
         const dist = Math.hypot(pt.x - cp.x, pt.y - cp.y);
         if (dist > maxR) maxR = dist;
       }
-      // Also check east/west limb at equator-like latitudes
       for (let deg = 70; deg <= 89; deg += 2) {
         const pt = map.project([c.lng + deg, c.lat]);
         const dist = Math.hypot(pt.x - cp.x, pt.y - cp.y);
@@ -745,23 +795,27 @@ export function EarthGlobe({
         warmTint = false
       ) => {
         const pr = Math.max(36, base * scale);
+        mg.save();
+        // Additive blend: the message glows from *inside* the cloud
+        mg.globalCompositeOperation = "lighter";
         const grd = mg.createRadialGradient(x, y, 0, x, y, pr);
-        grd.addColorStop(0, `rgba(255,255,255,${0.82 * strength})`);
+        grd.addColorStop(0, `rgba(255,246,222,${0.5 * strength})`);
         grd.addColorStop(
           0.28,
           warmTint
-            ? `rgba(255,236,196,${0.48 * strength})`
-            : `rgba(220,238,255,${0.42 * strength})`
+            ? `rgba(255,226,170,${0.34 * strength})`
+            : `rgba(255,236,200,${0.28 * strength})`
         );
         grd.addColorStop(
           0.62,
           warmTint
-            ? `rgba(244,196,146,${0.18 * strength})`
-            : `rgba(140,185,255,${0.16 * strength})`
+            ? `rgba(244,190,130,${0.14 * strength})`
+            : `rgba(255,214,160,${0.1 * strength})`
         );
         grd.addColorStop(1, "rgba(255,255,255,0)");
         mg.fillStyle = grd;
         mg.fillRect(x - pr, y - pr, pr * 2, pr * 2);
+        mg.restore();
       };
 
       // 0. Inner spherical shadow + foggy atmospheric veil clipped to the Earth globe
@@ -772,16 +826,17 @@ export function EarthGlobe({
         mg.arc(cx, cy, r * 1.005, 0, Math.PI * 2);
         mg.clip();
 
-        // Spherical limb fade / shadow so the Earth curves softly into space
         const limb = mg.createRadialGradient(cx, cy, r * 0.52, cx, cy, r * 1.02);
         limb.addColorStop(0, "rgba(0, 0, 0, 0)");
         limb.addColorStop(0.72, "rgba(4, 8, 20, 0.22)");
         limb.addColorStop(0.92, "rgba(3, 7, 18, 0.56)");
-        limb.addColorStop(1, isLightRef.current ? "rgba(210, 225, 245, 0.45)" : "rgba(6, 12, 28, 0.82)");
+        limb.addColorStop(
+          1,
+          isLightRef.current ? "rgba(210, 225, 245, 0.45)" : "rgba(6, 12, 28, 0.82)"
+        );
         mg.fillStyle = limb;
         mg.fillRect(cx - r * 1.05, cy - r * 1.05, r * 2.1, r * 2.1);
 
-        // Soft drifting foggy haze wrapped inside the Earth sphere
         const fogShift = ((now2 / 40000) % 1) * r * 0.5;
         const fog1 = mg.createRadialGradient(
           cx - r * 0.25 + fogShift,
@@ -836,10 +891,12 @@ export function EarthGlobe({
         const zz = Math.sin(la);
 
         let edge = 1;
+        let squash = 1;
         if (globe) {
           const d = x * cx0 + y * cy0 + zz * cz0;
           if (d < 0.25) return null;
           edge = d < 0.55 ? (d - 0.25) / 0.3 : 1;
+          squash = Math.max(0.4, Math.pow(d, 0.85));
         } else if (bounds && !bounds.contains([lon, lat])) {
           return null;
         }
@@ -854,27 +911,12 @@ export function EarthGlobe({
         const s = base * sz;
         const a = edge * alphaBoost;
 
-        // Soft cast shadow onto the Earth surface below each cloud
-        if (alphaBoost > 1.1) {
-          mg.save();
-          const shR = s * 0.85;
-          const shGrad = mg.createRadialGradient(
-            p.x + 5,
-            p.y + 7,
-            0,
-            p.x + 5,
-            p.y + 7,
-            shR
-          );
-          shGrad.addColorStop(0, `rgba(3, 6, 16, ${(0.34 * edge).toFixed(2)})`);
-          shGrad.addColorStop(1, "rgba(3, 6, 16, 0)");
-          mg.fillStyle = shGrad;
-          mg.fillRect(p.x + 5 - shR, p.y + 7 - shR, shR * 2, shR * 2);
-          mg.restore();
-        }
-
         mg.save();
         mg.translate(p.x, p.y);
+        if (squash < 0.995) {
+          mg.rotate(Math.atan2(p.y - cy, p.x - cx));
+          mg.scale(squash, 1);
+        }
         mg.rotate(rot + ((now2 - born) / 1000) * 0.005 * (sp - 1.05));
         if (day > 0.02 && wisps.day[v]) {
           mg.globalAlpha = Math.min(1, a * 0.44 * day * (1 - gold * 0.5));
@@ -893,52 +935,144 @@ export function EarthGlobe({
         return p;
       };
 
-      // 1. Render dense layered cloud bands
-      for (const aw of AMBIENT_WISPS) {
-        const [lon, lat] = cloudPosFromCoords(
-          aw.lon,
-          aw.lat,
-          aw.id,
-          aw.born,
-          now2
+      // Message cloud: smooth overlapping puffs with a shaded underside, so it
+      // blends into the globe's fog layer. Lies flat on the surface.
+      const drawPuff = (
+        lon: number,
+        lat: number,
+        id: string,
+        sz: number
+      ): { x: number; y: number } | null => {
+        const lo = lon * TO_RAD;
+        const la = lat * TO_RAD;
+        const cla = Math.cos(la);
+        let edge = 1;
+        let squash = 1;
+        if (globe) {
+          const d =
+            cla * Math.cos(lo) * cx0 +
+            cla * Math.sin(lo) * cy0 +
+            Math.sin(la) * cz0;
+          if (d < 0.25) return null;
+          edge = d < 0.55 ? (d - 0.25) / 0.3 : 1;
+          squash = Math.max(0.4, Math.pow(d, 0.85));
+        } else if (bounds && !bounds.contains([lon, lat])) {
+          return null;
+        }
+        const p = map.project([lon, lat]);
+        if (p.x < -120 || p.y < -120 || p.x > W + 120 || p.y > H + 120) {
+          return null;
+        }
+
+        const cz = sunAt(lon, lat, sun);
+        const day = smooth(-0.07, 0.0, cz);
+        const gold = Math.exp(-Math.pow((cz - 0.01) / 0.05, 2));
+        const lr = 150 + (255 - 150) * day;
+        const lg = 170 + (255 - 170) * day;
+        const lb = 210 + (255 - 210) * day;
+        const wr = lr + (255 - lr) * gold * 0.6;
+        const wg = lg + (226 - lg) * gold * 0.6;
+        const wb = lb + (186 - lb) * gold * 0.6;
+
+        const R = base * sz * 1.25;
+        mg.save();
+        mg.translate(p.x, p.y);
+        if (squash < 0.995) {
+          mg.rotate(Math.atan2(p.y - cy, p.x - cx));
+          mg.scale(squash, 1);
+        }
+
+        const blob = (
+          bx: number,
+          by: number,
+          br: number,
+          rCol: number,
+          gCol: number,
+          bCol: number,
+          a: number
+        ) => {
+          const grd = mg.createRadialGradient(bx, by, 0, bx, by, br);
+          grd.addColorStop(
+            0,
+            `rgba(${rCol | 0},${gCol | 0},${bCol | 0},${a.toFixed(3)})`
+          );
+          grd.addColorStop(
+            0.55,
+            `rgba(${rCol | 0},${gCol | 0},${bCol | 0},${(a * 0.5).toFixed(3)})`
+          );
+          grd.addColorStop(
+            1,
+            `rgba(${rCol | 0},${gCol | 0},${bCol | 0},0)`
+          );
+          mg.fillStyle = grd;
+          mg.fillRect(bx - br, by - br, br * 2, br * 2);
+        };
+
+        // Soft cast shadow on the surface below
+        blob(
+          R * 0.18,
+          R * 0.3,
+          R * 1.25,
+          3,
+          6,
+          16,
+          0.3 * edge * (0.4 + 0.6 * day)
         );
-        drawWisp(lon, lat, aw.born, aw.v, aw.sz, aw.rot, aw.sp, 0.95);
+
+        const N = 6;
+        for (let i = 0; i < N; i++) {
+          const ang = rnd(id + "pa" + i) * Math.PI * 2;
+          const dist = (0.15 + rnd(id + "pd" + i) * 0.55) * R;
+          const br = (0.5 + rnd(id + "pr" + i) * 0.35) * R;
+          blob(
+            Math.cos(ang) * dist + R * 0.06,
+            Math.sin(ang) * dist * 0.7 + R * 0.12,
+            br,
+            wr * 0.55,
+            wg * 0.6,
+            wb * 0.7,
+            0.34 * edge
+          );
+        }
+        for (let i = 0; i < N; i++) {
+          const ang = rnd(id + "pa" + i) * Math.PI * 2;
+          const dist = (0.15 + rnd(id + "pd" + i) * 0.55) * R;
+          const br = (0.42 + rnd(id + "pr" + i) * 0.3) * R;
+          blob(
+            Math.cos(ang) * dist - R * 0.04,
+            Math.sin(ang) * dist * 0.7 - R * 0.1,
+            br,
+            wr,
+            wg,
+            wb,
+            0.44 * edge
+          );
+        }
+        mg.restore();
+        return p;
+      };
+
+      if (SPRITE_AMBIENT_CLOUDS) {
+        for (const aw of AMBIENT_WISPS) {
+          const [lon, lat] = cloudPosFromCoords(
+            aw.lon,
+            aw.lat,
+            aw.id,
+            aw.born,
+            now2
+          );
+          drawWisp(lon, lat, aw.born, aw.v, aw.sz, aw.rot, aw.sp, 0.95);
+        }
       }
 
-      // 2. Render each real post as a lush 3-wisp cloud cluster with luminous glow
+      // Each real post is a soft cloud puff — the ONLY thing that glows
       const realDrawn: Array<{ x: number; y: number; post: GlobePost }> = [];
       for (const post of postsRef.current) {
         const [bLon, bLat] = hashToCoords(post.id);
         const born = new Date(post.createdAt).getTime();
         const [lon, lat] = cloudPosFromCoords(bLon, bLat, post.id, born, now2);
-        const v0 = Math.floor(rnd(post.id + "v") * 8);
-        const sz0 = 1.0 + rnd(post.id + "z") * 0.4;
-        const rot0 = rnd(post.id + "r") * Math.PI * 2;
-        const sp = 0.8 + rnd(post.id) * 0.5;
-
-        // Draw 2 satellite sub-wisps slightly offset so the cloud feels organic
-        drawWisp(
-          lon - 1.8,
-          lat + 0.8,
-          born,
-          (v0 + 2) % 8,
-          sz0 * 0.88,
-          rot0 + 0.6,
-          sp,
-          1.25
-        );
-        drawWisp(
-          lon + 1.9,
-          lat - 0.7,
-          born,
-          (v0 + 5) % 8,
-          sz0 * 0.85,
-          rot0 - 0.5,
-          sp,
-          1.25
-        );
-
-        const p = drawWisp(lon, lat, born, v0, sz0 * 1.25, rot0, sp, 1.55);
+        const sz0 = 1.5 + rnd(post.id + "z") * 0.5;
+        const p = drawPuff(lon, lat, post.id, sz0);
         if (p) {
           const isSelected = post.id === selectedIdRef.current;
           const isHovered = post.id === hoveredIdRef.current;
@@ -958,7 +1092,6 @@ export function EarthGlobe({
         }
       }
 
-      // 3. letitfloat.me periodic "shimmer" pulse inviting the user to tap a cloud
       if (!selectedIdRef.current && realDrawn.length > 0) {
         if (!shimmer || now2 - shimmer.t > 3800) {
           const cands = realDrawn.filter(
@@ -982,7 +1115,6 @@ export function EarthGlobe({
         }
       }
 
-      // 4. Coach anchor: pick the visible cloud closest to center
       if (onCoachAnchorRef.current) {
         if (!selectedIdRef.current && realDrawn.length > 0) {
           let bestAnchor: { x: number; y: number; d: number } | null = null;
@@ -1006,7 +1138,6 @@ export function EarthGlobe({
         }
       }
 
-      // 5. Update hover peek position if hovering
       if (hoveredIdRef.current && onHoverPeekRef.current && !selectedIdRef.current) {
         const match = realDrawn.find((d) => d.post.id === hoveredIdRef.current);
         if (match) {
@@ -1115,7 +1246,6 @@ export function EarthGlobe({
     };
   }, []);
 
-  // Fly to selected post when triggered by "random cloud" or "find on globe"
   useEffect(() => {
     if (!selectedPostId || !mapRef.current || flyTrigger === 0) return;
     const post = postsRef.current.find((p) => p.id === selectedPostId);
