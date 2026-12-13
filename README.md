@@ -9,6 +9,11 @@ An anonymous, 3D interactive sanctuary where heavy thoughts become glowing cloud
 [![Live Sanctuary](https://img.shields.io/badge/Visit_Live-offmychest--safe.vercel.app-F4F1E8?style=for-the-badge&labelColor=141a2c)](https://offmychest-safe.vercel.app)
 [![Open Source](https://img.shields.io/badge/Built_With-Care_%26_%240%2Fmo-9ad1c2?style=for-the-badge&labelColor=141a2c)](https://github.com/akshaanxh/off-my-chest)
 
+<br />
+<br />
+
+<img src=".github/preview.png" alt="Off My Chest — 3D Earth and Floating Clouds" width="100%" />
+
 </div>
 
 ---
