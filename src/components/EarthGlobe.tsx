@@ -702,6 +702,13 @@ export function EarthGlobe({
       sun = sunNow();
     }, 60000);
     const shadowStartMs = Date.now();
+    // 128×128 3D spherical day/night terminator buffer (rendered smoothly over the globe at 60fps)
+    const SHADE_SIZE = 128;
+    const shadeCanvas = document.createElement("canvas");
+    shadeCanvas.width = SHADE_SIZE;
+    shadeCanvas.height = SHADE_SIZE;
+    const shadeCtx = shadeCanvas.getContext("2d");
+    const shadeImg = shadeCtx?.createImageData(SHADE_SIZE, SHADE_SIZE);
 
     let shimmer: { id: string; t: number } | null = null;
 
@@ -758,42 +765,65 @@ export function EarthGlobe({
 
       const { cx, cy, r } = getGlobeScreenGeometry();
 
-      // Smooth 60fps rotating sun-shade terminator clipped cleanly inside the globe
-      if (r > 20 && z < 4.5 && !isLightRef.current) {
+      // Physically accurate 3D spherical day/night terminator rotating around the stationary Earth
+      if (r > 20 && z < 4.5 && !isLightRef.current && shadeCtx && shadeImg) {
+        const angle = ((now2 - shadowStartMs) / 1000) * 0.28;
+        // 3D sun vector tilted like Earth's axis, orbiting around the globe
+        let sx = Math.cos(angle);
+        let sy = -0.22;
+        let sz = Math.sin(angle);
+        const slen = Math.hypot(sx, sy, sz);
+        sx /= slen;
+        sy /= slen;
+        sz /= slen;
+
+        const sd = shadeImg.data;
+        const half = SHADE_SIZE / 2;
+        for (let py = 0; py < SHADE_SIZE; py++) {
+          const ny = (py + 0.5 - half) / half;
+          for (let px = 0; px < SHADE_SIZE; px++) {
+            const nx = (px + 0.5 - half) / half;
+            const r2 = nx * nx + ny * ny;
+            const idx = (py * SHADE_SIZE + px) * 4;
+            if (r2 > 1.0) {
+              sd[idx + 3] = 0;
+              continue;
+            }
+            const nz = Math.sqrt(1 - r2);
+            const cz = nx * sx + ny * sy + nz * sz;
+
+            // Smooth twilight curve across the 3D terminator (cz = 0)
+            const tDay = smooth(-0.14, 0.1, cz);
+            const twilight = Math.exp(-Math.pow(cz / 0.09, 2));
+            const nightAlpha = (1 - tDay) * 0.84;
+            const limbAlpha = Math.pow(r2, 2.2) * 0.32;
+
+            // Blend deep night blue-black with warm golden sunrise/sunset rim
+            const twAlpha = twilight * 0.22;
+            const totalAlpha = Math.min(0.92, nightAlpha + twAlpha + limbAlpha);
+
+            if (totalAlpha < 0.004) {
+              sd[idx + 3] = 0;
+            } else {
+              const nw = nightAlpha + limbAlpha;
+              const rr = (2 * nw + 255 * twAlpha) / (nw + twAlpha + 1e-6);
+              const gg = (6 * nw + 150 * twAlpha) / (nw + twAlpha + 1e-6);
+              const bb = (18 * nw + 75 * twAlpha) / (nw + twAlpha + 1e-6);
+              sd[idx] = rr;
+              sd[idx + 1] = gg;
+              sd[idx + 2] = bb;
+              sd[idx + 3] = totalAlpha * 255;
+            }
+          }
+        }
+
+        shadeCtx.putImageData(shadeImg, 0, 0);
         mg.save();
         mg.beginPath();
         mg.arc(cx, cy, Math.max(0, r - 0.5), 0, Math.PI * 2);
         mg.clip();
-
-        // Orbiting sunlight direction around the stationary Earth (~1 full pass every 14s)
-        const angle = ((now2 - shadowStartMs) / 1000) * 0.45;
-        const lightX = cx + Math.cos(angle) * r * 0.88;
-        const lightY = cy + Math.sin(angle) * r * 0.28;
-
-        // Smooth day -> golden twilight -> deep night shadow gradient
-        const shadeGrad = mg.createRadialGradient(
-          lightX,
-          lightY,
-          r * 0.22,
-          lightX,
-          lightY,
-          r * 1.42
-        );
-        shadeGrad.addColorStop(0, "rgba(255, 248, 228, 0.1)");
-        shadeGrad.addColorStop(0.38, "rgba(0, 0, 0, 0)");
-        shadeGrad.addColorStop(0.56, "rgba(255, 185, 110, 0.12)");
-        shadeGrad.addColorStop(0.72, "rgba(6, 12, 28, 0.52)");
-        shadeGrad.addColorStop(1, "rgba(2, 5, 14, 0.84)");
-        mg.fillStyle = shadeGrad;
-        mg.fillRect(cx - r, cy - r, r * 2, r * 2);
-
-        // Soft spherical limb edge vignette
-        const limb = mg.createRadialGradient(cx, cy, r * 0.72, cx, cy, r);
-        limb.addColorStop(0, "rgba(0, 0, 0, 0)");
-        limb.addColorStop(1, "rgba(3, 7, 18, 0.36)");
-        mg.fillStyle = limb;
-        mg.fillRect(cx - r, cy - r, r * 2, r * 2);
-
+        mg.imageSmoothingEnabled = true;
+        mg.drawImage(shadeCanvas, cx - r, cy - r, r * 2, r * 2);
         mg.restore();
       }
 
