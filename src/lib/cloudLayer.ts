@@ -117,10 +117,10 @@ function smooth(a: number, b: number, x: number): number {
 /** Zonal cloudiness: ITCZ + mid-latitude storm tracks, clearer subtropics. */
 function coverageAt(latDeg: number): number {
   const a = Math.abs(latDeg);
-  const itcz = Math.exp(-Math.pow(a / 11, 2)) * 0.1;
-  const storm = Math.exp(-Math.pow((a - 50) / 13, 2)) * 0.13;
+  const itcz = Math.exp(-Math.pow(a / 11, 2)) * 0.08;
+  const storm = Math.exp(-Math.pow((a - 50) / 13, 2)) * 0.1;
   const dry = Math.exp(-Math.pow((a - 25) / 7, 2)) * 0.1;
-  return 0.5 + itcz + storm - dry;
+  return 0.38 + itcz + storm - dry;
 }
 
 const FREQ = 2.15;
@@ -206,15 +206,15 @@ export function renderCloudTile(
       const wx = perlin(vx * 1.4 + 5.2, vy * 1.4 + 1.3, vz * 1.4 + 8.1);
       const wy = perlin(vx * 1.4 + 9.7, vy * 1.4 + 4.4, vz * 1.4 + 2.9);
 
-      // 1. Cloud body + smoky atmospheric fog veil
+      // 1. Cloud body + light atmospheric mist
       const body = density(vx, vy, vz, cover, wx, wy, 5);
       const smokeNoise =
         fbm(vx * 1.15 + wy * 0.45 + 3.1, vy * 1.15 - wx * 0.45 + 7.4, vz * 1.15 + 1.8, 3) *
           0.5 +
         0.5;
-      const smoke = 0.14 * smooth(0.32, 0.78, smokeNoise);
-      const haze = 0.08 * smooth(-0.2, 0.6, wy);
-      const fog = Math.min(0.2, smoke + haze);
+      const smoke = 0.05 * smooth(0.36, 0.8, smokeNoise);
+      const haze = 0.03 * smooth(-0.15, 0.65, wy);
+      const fog = Math.min(0.08, smoke + haze);
       const D = body + (1 - body) * fog;
 
       // Subtle volumetric self-shading so clouds stay bright & crisp while the 60fps sun shade sweeps over them

@@ -1157,10 +1157,26 @@ export function EarthGlobe({
       }
     });
 
-    // Keep the Earth still so only the sun shade glides around it at 60fps
+    // Gentle slow Earth rotation (1 turn every 6 minutes, pauses when reading/dragging/hovering)
+    const SPIN = 360 / 360;
+    let lastSpin = 0;
     let loopId = 0;
 
-    function loop() {
+    function loop(ts: number) {
+      const dt = lastSpin ? Math.min(0.1, (ts - lastSpin) / 1000) : 0;
+      lastSpin = ts;
+      if (
+        !document.hidden &&
+        !selectedIdRef.current &&
+        !hoveredIdRef.current &&
+        !map.isMoving() &&
+        !map.dragPan.isActive()
+      ) {
+        const z = map.getZoom();
+        const c = map.getCenter();
+        const speed = SPIN / Math.pow(2, Math.max(0, z - 1.6));
+        map.jumpTo({ center: [c.lng + speed * dt, c.lat] });
+      }
       if (!document.hidden && !map.isMoving()) {
         paintSky();
       }
