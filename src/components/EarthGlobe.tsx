@@ -830,7 +830,7 @@ export function EarthGlobe({
         mg.clip();
 
         // Continuous smooth rotation of the sunlit spot around the stationary Earth
-        const angle = ((now2 - shadowStartMs) / 1000) * 0.22;
+        const angle = ((now2 - shadowStartMs) / 1000) * 0.75;
         const lightX = cx + Math.cos(angle) * r * 0.72;
         const lightY = cy + Math.sin(angle * 0.5) * r * 0.25;
 
