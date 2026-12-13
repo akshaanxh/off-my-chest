@@ -128,12 +128,11 @@ class AmbientSoundEngine {
       host.setAttribute("aria-hidden", "true");
       Object.assign(host.style, {
         position: "fixed",
-        bottom: "0px",
-        left: "0px",
+        top: "-9999px",
+        left: "-9999px",
         width: "200px",
         height: "113px",
         opacity: "0",
-        clipPath: "inset(50%)",
         pointerEvents: "none",
         zIndex: "-20",
         overflow: "hidden",

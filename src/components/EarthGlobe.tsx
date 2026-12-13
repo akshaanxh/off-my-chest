@@ -724,7 +724,7 @@ export function EarthGlobe({
       }
     };
     map.on("sourcedata", onBaseSourceData);
-    const hdTimer = window.setTimeout(attachHdEarth, 1500);
+    const hdTimer = window.setTimeout(attachHdEarth, 900);
 
     // Load country borders lazily only when zoomed in so initial load never stalls
     let bordersAttached = false;

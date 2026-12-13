@@ -2,8 +2,6 @@
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 :root {
-  --font-hand: "Caveat", cursive;
-  --font-ui: "Inter", system-ui, -apple-system, sans-serif;
   --panel: rgba(14, 18, 26, 0.92);
   --ptext: #e8eef4;
   --muted: #8c9aa8;
@@ -22,15 +20,15 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  font-family: var(--font-ui);
+  font-family: var(--font-ui), system-ui, -apple-system, sans-serif;
 }
 
 .font-hand {
-  font-family: var(--font-hand);
+  font-family: var(--font-hand), "Caveat", cursive;
 }
 
 .font-ui {
-  font-family: var(--font-ui);
+  font-family: var(--font-ui), system-ui, -apple-system, sans-serif;
 }
 
 /* Sky / Space Background */
