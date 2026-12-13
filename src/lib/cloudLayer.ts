@@ -217,7 +217,7 @@ export function renderCloudTile(
       const fog = Math.min(0.2, smoke + haze);
       const D = body + (1 - body) * fog;
 
-      // 2. Self-shading
+      // Subtle volumetric self-shading so clouds stay bright & crisp while the 60fps sun shade sweeps over them
       const e = 0.05;
       const Dsun = density(
         vx + tx2 * e,
@@ -229,8 +229,7 @@ export function renderCloudTile(
         3
       );
 
-      // 3. Ground shadow
-      const off = 0.05 * (1 + (1 - Math.max(0, cz)) * 0.9);
+      const off = 0.05;
       const Dsh = density(
         vx - tx2 * off,
         vy - ty2 * off,
@@ -241,35 +240,17 @@ export function renderCloudTile(
         2
       );
 
-      const dayEarth = smooth(-0.07, 0.0, cz);
-      const dayCloud = smooth(-0.14, 0.03, cz);
-      const gold = Math.exp(-Math.pow((cz - 0.03) / 0.13, 2));
+      let shade = 0.8 + 2.4 * (D - Dsun);
+      shade -= 0.34 * D * D;
+      shade = Math.max(0.48, Math.min(1, shade));
+      const sN = (shade - 0.48) / 0.52;
 
-      let shade = 0.8 + 2.6 * (D - Dsun);
-      shade -= 0.38 * D * D;
-      shade = Math.max(0.45, Math.min(1, shade));
-      const sN = (shade - 0.45) / 0.55;
+      const cr = lerp(136, 255, sN);
+      const cg = lerp(152, 255, sN);
+      const cb = lerp(184, 255, sN);
 
-      // Day colour: crisp sunlit cloud tops + soft smoky blue-grey belly
-      let dr = lerp(124, 255, sN);
-      let dg = lerp(140, 255, sN);
-      let db = lerp(172, 255, sN);
-      dr = lerp(dr, dr * 1.0 + 10, gold * 0.55);
-      dg = lerp(dg, dg * 0.9, gold * 0.55);
-      db = lerp(db, db * 0.68, gold * 0.55);
-
-      // Night colour: moonlit smoky blue-grey mist
-      const nr = lerp(24, 108, sN * 0.85);
-      const ng = lerp(34, 130, sN * 0.85);
-      const nb = lerp(58, 178, sN * 0.85);
-
-      const cr = lerp(nr, dr, dayCloud);
-      const cg = lerp(ng, dg, dayCloud);
-      const cb = lerp(nb, db, dayCloud);
-
-      const ac = D * lerp(0.56, 0.78, dayCloud);
-
-      const as = Dsh * 0.7 * dayEarth * (1 - 0.55 * D);
+      const ac = D * 0.72;
+      const as = Dsh * 0.42 * (1 - 0.55 * D);
       const sr = 6;
       const sg = 12;
       const sb = 30;

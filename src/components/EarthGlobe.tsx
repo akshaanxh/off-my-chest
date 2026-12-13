@@ -160,9 +160,8 @@ function ensureEarthProtocol() {
       .split("/")
       .map(Number);
 
-    const [day, night] = await Promise.all([
+    const [day] = await Promise.all([
       nasaTile("BlueMarble_NextGeneration", "jpeg", z, x, y),
-      nasaTile("VIIRS_Black_Marble", "png", z, x, y),
     ]);
 
     const S = 256;
@@ -172,87 +171,24 @@ function ensureEarthProtocol() {
 
     g.drawImage(day, 0, 0, S, S);
     const D = g.getImageData(0, 0, S, S);
-    g.drawImage(night, 0, 0, S, S);
-    const N = g.getImageData(0, 0, S, S);
 
     const out = g.createImageData(S, S);
     const o = out.data;
     const dd = D.data;
-    const nn = N.data;
-    const sun = sunNow();
-    const n2 = Math.pow(2, z);
-    const sd = Math.sin(sun.dec);
-    const cd = Math.cos(sun.dec);
 
-    const cosCol = new Float32Array(S);
-    for (let px = 0; px < S; px++) {
-      cosCol[px] = Math.cos(
-        (((x + (px + 0.5) / S) / n2) * 360 - 180 - sun.lon) * TO_RAD
-      );
-    }
-
-    for (let py = 0; py < S; py++) {
-      const lat = Math.atan(
-        Math.sinh(Math.PI - (2 * Math.PI * (y + (py + 0.5) / S)) / n2)
-      );
-      const sp = Math.sin(lat) * sd;
-      const cp = Math.cos(lat) * cd;
-
-      for (let px = 0; px < S; px++) {
-        const cz = sp + cp * cosCol[px];
-        const i = (py * S + px) * 4;
-        const tDay = smooth(-0.07, 0.0, cz);
-        const light = 0.85 + 0.15 * smooth(0, 0.25, cz);
-        const warm = Math.exp(-Math.pow((cz - 0.01) / 0.04, 2)) * 0.45;
-        const dl = (dd[i] + dd[i + 1] + dd[i + 2]) / 765;
-        const sea = (1 - dl) * (1 - dl);
-
-        const r = BR[dd[i]] + 4 * sea;
-        const gg = BR[dd[i + 1]] + 14 * sea;
-        const b = BR[dd[i + 2]] + 30 * sea;
-        const lum = (nn[i] + nn[i + 1] + nn[i + 2]) / 765;
-        const nb = (1 - tDay) * (0.42 + 2.6 * lum * lum);
-
-        const L = (r + gg + b) / 3;
-        const sat = 1.14;
-        const rd = L + (r - L) * sat;
-        const gd = L + (gg - L) * sat;
-        const bd = L + (b - L) * sat;
-
-        const ocean = dd[i + 2] > dd[i] * 1.2 && dl < 0.33 ? 1 : 0;
-        const glint =
-          ocean *
-          tDay *
-          (Math.pow(Math.max(0, cz), 90) * 0.85 +
-            Math.pow(Math.max(0, cz), 9) * 0.1);
-        const moon = (1 - tDay) * 0.16;
-
-        o[i] = Math.min(
-          255,
-          rd * light * tDay * (1 + warm * 0.4) +
-            nn[i] * nb +
-            dd[i] * moon * 0.55 +
-            4 * (1 - tDay) +
-            255 * glint
-        );
-        o[i + 1] = Math.min(
-          255,
-          gd * light * tDay * (1 + warm * 0.12) +
-            nn[i + 1] * nb +
-            dd[i + 1] * moon * 0.75 +
-            7 * (1 - tDay) +
-            246 * glint
-        );
-        o[i + 2] = Math.min(
-          255,
-          bd * light * tDay * (1 - warm * 0.2) +
-            nn[i + 2] * nb +
-            dd[i + 2] * moon * 1.1 +
-            15 * (1 - tDay) +
-            228 * glint
-        );
-        o[i + 3] = 255;
-      }
+    // Render crisp full-Earth Blue Marble surface so the live 60fps sun shade can sweep smoothly across it
+    for (let i = 0; i < S * S * 4; i += 4) {
+      const dl = (dd[i] + dd[i + 1] + dd[i + 2]) / 765;
+      const sea = (1 - dl) * (1 - dl);
+      const r = BR[dd[i]] + 5 * sea;
+      const gg = BR[dd[i + 1]] + 16 * sea;
+      const b = BR[dd[i + 2]] + 34 * sea;
+      const L = (r + gg + b) / 3;
+      const sat = 1.16;
+      o[i] = Math.min(255, Math.max(0, L + (r - L) * sat));
+      o[i + 1] = Math.min(255, Math.max(0, L + (gg - L) * sat));
+      o[i + 2] = Math.min(255, Math.max(0, L + (b - L) * sat));
+      o[i + 3] = 255;
     }
 
     g.putImageData(out, 0, 0);
@@ -822,37 +758,39 @@ export function EarthGlobe({
 
       const { cx, cy, r } = getGlobeScreenGeometry();
 
-      // Smooth 60fps flowing sun-shade sweep clipped cleanly to the exact Earth globe
+      // Smooth 60fps rotating sun-shade terminator clipped cleanly inside the globe
       if (r > 20 && z < 4.5 && !isLightRef.current) {
         mg.save();
         mg.beginPath();
         mg.arc(cx, cy, Math.max(0, r - 0.5), 0, Math.PI * 2);
         mg.clip();
 
-        // Continuous smooth rotation of the sunlit spot around the stationary Earth
-        const angle = ((now2 - shadowStartMs) / 1000) * 0.75;
-        const lightX = cx + Math.cos(angle) * r * 0.72;
-        const lightY = cy + Math.sin(angle * 0.5) * r * 0.25;
+        // Orbiting sunlight direction around the stationary Earth (~1 full pass every 14s)
+        const angle = ((now2 - shadowStartMs) / 1000) * 0.45;
+        const lightX = cx + Math.cos(angle) * r * 0.88;
+        const lightY = cy + Math.sin(angle) * r * 0.28;
 
+        // Smooth day -> golden twilight -> deep night shadow gradient
         const shadeGrad = mg.createRadialGradient(
           lightX,
           lightY,
-          r * 0.18,
+          r * 0.22,
           lightX,
           lightY,
-          r * 1.55
+          r * 1.42
         );
-        shadeGrad.addColorStop(0, "rgba(255, 246, 224, 0.08)");
-        shadeGrad.addColorStop(0.42, "rgba(0, 0, 0, 0)");
-        shadeGrad.addColorStop(0.7, "rgba(4, 8, 20, 0.24)");
-        shadeGrad.addColorStop(1, "rgba(2, 5, 14, 0.44)");
+        shadeGrad.addColorStop(0, "rgba(255, 248, 228, 0.1)");
+        shadeGrad.addColorStop(0.38, "rgba(0, 0, 0, 0)");
+        shadeGrad.addColorStop(0.56, "rgba(255, 185, 110, 0.12)");
+        shadeGrad.addColorStop(0.72, "rgba(6, 12, 28, 0.52)");
+        shadeGrad.addColorStop(1, "rgba(2, 5, 14, 0.84)");
         mg.fillStyle = shadeGrad;
         mg.fillRect(cx - r, cy - r, r * 2, r * 2);
 
         // Soft spherical limb edge vignette
         const limb = mg.createRadialGradient(cx, cy, r * 0.72, cx, cy, r);
         limb.addColorStop(0, "rgba(0, 0, 0, 0)");
-        limb.addColorStop(1, "rgba(3, 7, 18, 0.34)");
+        limb.addColorStop(1, "rgba(3, 7, 18, 0.36)");
         mg.fillStyle = limb;
         mg.fillRect(cx - r, cy - r, r * 2, r * 2);
 
@@ -1195,11 +1133,11 @@ export function EarthGlobe({
       }
     });
 
-    // Keep the Earth still so only the sun shade glides around it smoothly
+    // Keep the Earth still so only the sun shade glides around it at 60fps
     let loopId = 0;
 
     function loop() {
-      if (!document.hidden && map.isStyleLoaded() && !map.isMoving()) {
+      if (!document.hidden && !map.isMoving()) {
         paintSky();
       }
       loopId = requestAnimationFrame(loop);
