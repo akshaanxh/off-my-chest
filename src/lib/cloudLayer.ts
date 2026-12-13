@@ -123,9 +123,9 @@ function coverageAt(latDeg: number): number {
   return 0.5 + itcz + storm - dry;
 }
 
-const FREQ = 1.9;
-const NS_STRETCH = 1.35;
-const WARP = 0.6;
+const FREQ = 2.15;
+const NS_STRETCH = 1.42;
+const WARP = 0.85;
 
 function density(
   x: number,
@@ -138,10 +138,11 @@ function density(
 ): number {
   const px = x * FREQ + wx * WARP;
   const py = y * FREQ + wy * WARP;
-  const pz = z * FREQ * NS_STRETCH + (wx - wy) * WARP * 0.5;
+  const pz = z * FREQ * NS_STRETCH + (wx - wy) * WARP * 0.55;
   const n = fbm(px, py, pz, octaves) * 0.5 + 0.5;
-  const thr = 0.53 - (cover - 0.5) * 0.9;
-  return smooth(thr - 0.16, thr + 0.3, n);
+  const thr = 0.51 - (cover - 0.5) * 0.92;
+  // Billowy cloud puffs with soft, smoky edges
+  return Math.pow(smooth(thr - 0.14, thr + 0.24, n), 0.88);
 }
 
 // ---------------------------------------------------------------------------
@@ -205,10 +206,16 @@ export function renderCloudTile(
       const wx = perlin(vx * 1.4 + 5.2, vy * 1.4 + 1.3, vz * 1.4 + 8.1);
       const wy = perlin(vx * 1.4 + 9.7, vy * 1.4 + 4.4, vz * 1.4 + 2.9);
 
-      // 1. Cloud body
+      // 1. Cloud body + smoky atmospheric fog veil
       const body = density(vx, vy, vz, cover, wx, wy, 5);
-      const haze = 0.11 * smooth(-0.15, 0.55, wy);
-      const D = body + (1 - body) * haze;
+      const smokeNoise =
+        fbm(vx * 1.15 + wy * 0.45 + 3.1, vy * 1.15 - wx * 0.45 + 7.4, vz * 1.15 + 1.8, 3) *
+          0.5 +
+        0.5;
+      const smoke = 0.22 * smooth(0.32, 0.78, smokeNoise);
+      const haze = 0.14 * smooth(-0.2, 0.6, wy);
+      const fog = Math.min(0.34, smoke + haze);
+      const D = body + (1 - body) * fog;
 
       // 2. Self-shading
       const e = 0.05;
@@ -243,22 +250,24 @@ export function renderCloudTile(
       shade = Math.max(0.45, Math.min(1, shade));
       const sN = (shade - 0.45) / 0.55;
 
-      let dr = lerp(112, 251, sN);
-      let dg = lerp(128, 252, sN);
-      let db = lerp(160, 255, sN);
-      dr = lerp(dr, dr * 1.0 + 6, gold * 0.5);
-      dg = lerp(dg, dg * 0.9, gold * 0.5);
-      db = lerp(db, db * 0.68, gold * 0.5);
+      // Day colour: crisp sunlit cloud tops + soft smoky blue-grey belly
+      let dr = lerp(124, 255, sN);
+      let dg = lerp(140, 255, sN);
+      let db = lerp(172, 255, sN);
+      dr = lerp(dr, dr * 1.0 + 10, gold * 0.55);
+      dg = lerp(dg, dg * 0.9, gold * 0.55);
+      db = lerp(db, db * 0.68, gold * 0.55);
 
-      const nr = lerp(18, 92, sN * 0.8);
-      const ng = lerp(27, 112, sN * 0.8);
-      const nb = lerp(48, 158, sN * 0.8);
+      // Night colour: moonlit smoky blue-grey mist
+      const nr = lerp(24, 108, sN * 0.85);
+      const ng = lerp(34, 130, sN * 0.85);
+      const nb = lerp(58, 178, sN * 0.85);
 
       const cr = lerp(nr, dr, dayCloud);
       const cg = lerp(ng, dg, dayCloud);
       const cb = lerp(nb, db, dayCloud);
 
-      const ac = D * lerp(0.74, 0.95, dayCloud);
+      const ac = D * lerp(0.78, 0.97, dayCloud);
 
       const as = Dsh * 0.7 * dayEarth * (1 - 0.55 * D);
       const sr = 6;
