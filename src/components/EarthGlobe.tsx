@@ -43,8 +43,6 @@ function smooth(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const PAGE_START_MS = typeof performance !== "undefined" ? Date.now() : 0;
-
 function sunNow(t = Date.now()) {
   const d = (t - 946728000000) / 864e5;
   const g = (357.529 + 0.98560028 * d) * TO_RAD;
@@ -56,9 +54,7 @@ function sunNow(t = Date.now()) {
   const dec = Math.asin(Math.sin(e) * Math.sin(L));
   const eot = 4 * ((((q - ra / TO_RAD) % 360) + 540) % 360 - 180);
   const utcH = (((t / 36e5) % 24) + 24) % 24;
-  // Rotate the sun shade smoothly over time (~2.5°/sec) so sunlight & night shadow glide visibly
-  const elapsedSec = Math.max(0, (t - PAGE_START_MS) / 1000);
-  let lon = -15 * (utcH - 12 + eot / 60) - elapsedSec * 2.5;
+  let lon = -15 * (utcH - 12 + eot / 60);
   lon = (((lon + 540) % 360) + 360) % 360 - 180;
   return { dec, lon };
 }
@@ -579,7 +575,7 @@ export function EarthGlobe({
     const wisps = buildWispTextures();
     const hg = halo.getContext("2d");
 
-    const step = () => Math.floor((Date.now() - PAGE_START_MS) / 8000);
+    const step = () => Math.floor(Date.now() / 6e5);
     const earthTiles = () => [`earth://{z}/{x}/{y}?t=${step()}`];
     const cloudTiles = () => [`clouds://{z}/{x}/{y}?t=${step()}`];
 
@@ -694,12 +690,12 @@ export function EarthGlobe({
       const cp = map.project(c);
       let maxR = 0;
       const sign = c.lat >= 0 ? -1 : 1;
-      for (let deg = 70; deg <= 89; deg += 2) {
+      for (let deg = 74; deg <= 89.5; deg += 0.25) {
         const pt = map.project([c.lng, c.lat + sign * deg]);
         const dist = Math.hypot(pt.x - cp.x, pt.y - cp.y);
         if (dist > maxR) maxR = dist;
       }
-      for (let deg = 70; deg <= 89; deg += 2) {
+      for (let deg = 74; deg <= 89.5; deg += 0.25) {
         const pt = map.project([c.lng + deg, c.lat]);
         const dist = Math.hypot(pt.x - cp.x, pt.y - cp.y);
         if (dist > maxR) maxR = dist;
@@ -766,22 +762,10 @@ export function EarthGlobe({
     }
 
     let sun = sunNow();
-    let lastTileStep = step();
     const sunTimer = setInterval(() => {
       sun = sunNow();
-      const curStep = step();
-      if (curStep !== lastTileStep && map.isStyleLoaded()) {
-        lastTileStep = curStep;
-        const earthSrc = map.getSource("earth") as
-          | maplibregl.RasterTileSource
-          | undefined;
-        const cloudSrc = map.getSource("clouds") as
-          | maplibregl.RasterTileSource
-          | undefined;
-        earthSrc?.setTiles(earthTiles());
-        cloudSrc?.setTiles(cloudTiles());
-      }
-    }, 2000);
+    }, 60000);
+    const shadowStartMs = Date.now();
 
     let shimmer: { id: string; t: number } | null = null;
 
@@ -836,9 +820,44 @@ export function EarthGlobe({
         mg.restore();
       };
 
-      // Update live rotating sun every frame
-      sun = sunNow(now2);
-      const { cx, cy } = getGlobeScreenGeometry();
+      const { cx, cy, r } = getGlobeScreenGeometry();
+
+      // Smooth 60fps flowing sun-shade sweep clipped cleanly to the exact Earth globe
+      if (r > 20 && z < 4.5 && !isLightRef.current) {
+        mg.save();
+        mg.beginPath();
+        mg.arc(cx, cy, Math.max(0, r - 0.5), 0, Math.PI * 2);
+        mg.clip();
+
+        // Continuous smooth rotation of the sunlit spot around the sphere
+        const angle = ((now2 - shadowStartMs) / 1000) * 0.055;
+        const lightX = cx + Math.cos(angle) * r * 0.72;
+        const lightY = cy + Math.sin(angle * 0.5) * r * 0.25;
+
+        const shadeGrad = mg.createRadialGradient(
+          lightX,
+          lightY,
+          r * 0.15,
+          lightX,
+          lightY,
+          r * 1.55
+        );
+        shadeGrad.addColorStop(0, "rgba(255, 244, 220, 0.05)");
+        shadeGrad.addColorStop(0.42, "rgba(0, 0, 0, 0)");
+        shadeGrad.addColorStop(0.68, "rgba(4, 8, 20, 0.34)");
+        shadeGrad.addColorStop(1, "rgba(2, 5, 14, 0.62)");
+        mg.fillStyle = shadeGrad;
+        mg.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        // Soft spherical limb edge vignette
+        const limb = mg.createRadialGradient(cx, cy, r * 0.68, cx, cy, r);
+        limb.addColorStop(0, "rgba(0, 0, 0, 0)");
+        limb.addColorStop(1, "rgba(3, 7, 18, 0.52)");
+        mg.fillStyle = limb;
+        mg.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        mg.restore();
+      }
 
       const drawWisp = (
         lon: number,
