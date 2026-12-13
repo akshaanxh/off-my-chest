@@ -62,42 +62,46 @@ export function AuthModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-3xl border border-[#e8998d]/20 bg-[#1a1421] p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md">
+      <div
+        className="animate-pop-in w-full max-w-md rounded-[22px] border p-6 shadow-2xl"
+        style={{
+          background: "var(--panel)",
+          color: "var(--ptext)",
+          borderColor: "var(--line)",
+        }}
+      >
         <div className="flex items-center justify-between">
-          <h2 className="font-editorial text-2xl font-medium text-[#fbf5ef]">
-            {mode === "signup"
-              ? "Choose a quiet pen name"
-              : "Welcome back"}
+          <h2 className="font-hand text-3xl font-bold leading-none">
+            {mode === "signup" ? "choose a pen name" : "welcome back"}
           </h2>
           <button
             onClick={onClose}
-            className="rounded-lg px-2.5 py-1 text-xs text-[#b8a9a0] hover:bg-white/5 hover:text-white"
+            className="rounded-lg px-2.5 py-1 text-xs opacity-70 hover:opacity-100"
           >
-            Close
+            ✕
           </button>
         </div>
 
-        <p className="mt-1.5 text-xs leading-relaxed text-[#b8a9a0]">
+        <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--muted)" }}>
           No real name, email, or phone number needed. Your pen name stays
-          completely hidden on every post until you choose to connect with
-          someone.
+          hidden on every cloud until you choose to connect with someone.
         </p>
 
-        <div className="mt-4 flex rounded-2xl bg-[#120e16] p-1 text-xs font-medium">
+        <div className="mt-4 flex rounded-xl bg-black/15 p-1 text-xs font-medium">
           <button
             type="button"
             onClick={() => {
               setMode("signup");
               setError("");
             }}
-            className={`flex-1 rounded-xl py-2 transition ${
+            className={`font-hand flex-1 rounded-lg py-1.5 text-lg font-bold transition ${
               mode === "signup"
-                ? "bg-[#d97d70] text-[#180f12]"
-                : "text-[#b8a9a0] hover:text-white"
+                ? "bg-[#F4F1E8] text-[#141a2c]"
+                : "opacity-65 hover:opacity-100"
             }`}
           >
-            New Pen Name
+            new pen name
           </button>
           <button
             type="button"
@@ -105,19 +109,19 @@ export function AuthModal({
               setMode("login");
               setError("");
             }}
-            className={`flex-1 rounded-xl py-2 transition ${
+            className={`font-hand flex-1 rounded-lg py-1.5 text-lg font-bold transition ${
               mode === "login"
-                ? "bg-[#d97d70] text-[#180f12]"
-                : "text-[#b8a9a0] hover:text-white"
+                ? "bg-[#F4F1E8] text-[#141a2c]"
+                : "opacity-65 hover:opacity-100"
             }`}
           >
-            Sign In
+            sign in
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#dfd3ca]">
+            <label className="mb-1 block text-xs font-medium opacity-80">
               Pen Name
             </label>
             <input
@@ -126,12 +130,13 @@ export function AuthModal({
               value={penName}
               onChange={(e) => setPenName(e.target.value)}
               placeholder="e.g. quiet_star_22"
-              className="w-full rounded-xl border border-white/10 bg-[#120e16] px-3.5 py-2.5 text-sm text-[#fbf5ef] placeholder-[#786862] focus:border-[#e8998d]/60 focus:outline-none"
+              className="w-full rounded-xl border bg-black/10 px-3.5 py-2.5 text-sm focus:outline-none"
+              style={{ borderColor: "var(--line)" }}
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-[#dfd3ca]">
+            <label className="mb-1 block text-xs font-medium opacity-80">
               Password
             </label>
             <input
@@ -140,15 +145,16 @@ export function AuthModal({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 6 characters"
-              className="w-full rounded-xl border border-white/10 bg-[#120e16] px-3.5 py-2.5 text-sm text-[#fbf5ef] placeholder-[#786862] focus:border-[#e8998d]/60 focus:outline-none"
+              className="w-full rounded-xl border bg-black/10 px-3.5 py-2.5 text-sm focus:outline-none"
+              style={{ borderColor: "var(--line)" }}
             />
           </div>
 
           {mode === "signup" && (
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#dfd3ca]">
+              <label className="mb-1 block text-xs font-medium opacity-80">
                 Short Bio{" "}
-                <span className="text-[#8e7d75]">
+                <span style={{ color: "var(--muted)" }}>
                   (optional — only seen by people you connect with)
                 </span>
               </label>
@@ -158,13 +164,14 @@ export function AuthModal({
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="e.g. College student, learning to breathe again"
-                className="w-full rounded-xl border border-white/10 bg-[#120e16] px-3.5 py-2.5 text-sm text-[#fbf5ef] placeholder-[#786862] focus:border-[#e8998d]/60 focus:outline-none"
+                className="w-full rounded-xl border bg-black/10 px-3.5 py-2.5 text-sm focus:outline-none"
+                style={{ borderColor: "var(--line)" }}
               />
             </div>
           )}
 
           {error && (
-            <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
               {error}
             </div>
           )}
@@ -172,13 +179,13 @@ export function AuthModal({
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-gradient-to-r from-[#d97d70] to-[#e0936d] px-4 py-2.5 text-sm font-semibold text-[#180f12] transition hover:brightness-105 disabled:opacity-50"
+            className="font-hand w-full rounded-xl bg-[#F4F1E8] px-4 py-2.5 text-xl font-bold text-[#141a2c] shadow-[0_0_22px_-4px_rgba(244,241,232,0.55)] transition hover:brightness-105 disabled:opacity-50"
           >
             {loading
-              ? "Please wait..."
+              ? "please wait..."
               : mode === "signup"
-                ? "Step Inside Safely"
-                : "Sign In"}
+                ? "enter the sky"
+                : "sign in"}
           </button>
         </form>
       </div>

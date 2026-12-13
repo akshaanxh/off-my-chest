@@ -1,73 +1,186 @@
 @import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 :root {
-  --background: #110d14;
-  --foreground: #f4ebe1;
-  --font-editorial: "Cormorant Garamond", Georgia, serif;
-  --font-handwritten: "Caveat", cursive;
-  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-hand: "Caveat", cursive;
+  --font-ui: "Inter", system-ui, -apple-system, sans-serif;
+  --panel: rgba(14, 18, 26, 0.92);
+  --ptext: #e8eef4;
+  --muted: #8c9aa8;
+  --line: #2a3442;
 }
 
+html.light {
+  --panel: rgba(255, 255, 255, 0.95);
+  --ptext: #1f2a33;
+  --muted: #6e7f8a;
+  --line: #dfe7ec;
+}
+
+html,
 body {
-  background:
-    radial-gradient(ellipse 65% 45% at 15% 12%, rgba(229, 152, 139, 0.11), transparent 60%),
-    radial-gradient(ellipse 55% 40% at 85% 22%, rgba(242, 198, 138, 0.08), transparent 60%),
-    #110d14;
-  color: var(--foreground);
-  font-family: var(--font-sans);
-}
-
-.font-editorial {
-  font-family: var(--font-editorial);
-}
-
-.font-handwritten {
-  font-family: var(--font-handwritten);
-}
-
-/* Uiverse-inspired Warm Shimmer Primary Button */
-.uiverse-warm-btn {
-  position: relative;
-  overflow: hidden;
-  transition: transform 0.25s ease, box-shadow 0.3s ease;
-}
-
-.uiverse-warm-btn::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 60%;
+  margin: 0;
   height: 100%;
-  background: linear-gradient(
-    120deg,
-    transparent,
-    rgba(255, 255, 255, 0.45),
-    transparent
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+.font-hand {
+  font-family: var(--font-hand);
+}
+
+.font-ui {
+  font-family: var(--font-ui);
+}
+
+/* Sky / Space Background */
+.sky-bg-dark {
+  background: #000000;
+}
+
+.sky-bg-light {
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    #fbfaf7 0%,
+    #eeece6 45%,
+    #dcd9d1 100%
   );
-  transition: left 0.55s ease;
 }
 
-.uiverse-warm-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px -6px rgba(229, 152, 139, 0.35);
+/* Moonlight Glass & Daytime Glass */
+.glass-surface {
+  background: rgba(14, 20, 38, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 12px 34px -14px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.uiverse-warm-btn:hover::before {
-  left: 140%;
+html.light .glass-surface {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(20, 40, 70, 0.12);
+  box-shadow: 0 12px 30px -16px rgba(20, 50, 90, 0.35);
 }
 
-/* Uiverse-inspired Heart Pop Animation */
+/* Cloud Marker Animations */
+@keyframes bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -4px;
+  }
+}
+
+@keyframes formCloud {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}
+
+.cloud-marker {
+  cursor: pointer;
+  animation:
+    formCloud 1.5s cubic-bezier(0.2, 1.1, 0.4, 1) backwards,
+    bob 7s ease-in-out infinite;
+  transition: filter 0.25s ease, transform 0.25s ease;
+}
+
+.cloud-marker:hover,
+.cloud-marker.picked {
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.9));
+  transform: scale(1.12);
+  z-index: 10;
+}
+
+html.light .cloud-marker:hover,
+html.light .cloud-marker.picked {
+  filter: drop-shadow(0 0 10px rgba(22, 38, 58, 0.45));
+}
+
+/* Reading Card & Modal Pop-In */
+@keyframes popIn {
+  from {
+    transform: translateY(14px) scale(0.96);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 0.35s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+/* Coach Bubble Bob */
+@keyframes coachBob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-coach-bob {
+  animation: coachBob 1.6s ease-in-out infinite;
+}
+
+/* Random Thought Wand Drift */
+@keyframes driftAway {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  45% {
+    transform: translateX(14px);
+    opacity: 0;
+  }
+  55% {
+    transform: translateX(-14px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.dice-spin svg {
+  animation: driftAway 0.6s ease;
+}
+
+/* Heart Pop & Burst */
 @keyframes heartPop {
-  0% { transform: scale(1); }
-  40% { transform: scale(1.35); }
-  70% { transform: scale(0.92); }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.35);
+  }
+  70% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
-.uiverse-heart-active .heart-icon {
+.heart-active .heart-icon {
   animation: heartPop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-  filter: drop-shadow(0 0 8px rgba(229, 152, 139, 0.7));
 }
 
 @keyframes floatUpHeart {
@@ -84,13 +197,14 @@ body {
 .heart-burst-particle {
   position: absolute;
   pointer-events: none;
-  color: #f4b6ac;
-  font-size: 11px;
+  color: #e8486f;
+  font-size: 12px;
   animation: floatUpHeart 0.75s ease-out forwards;
 }
 
 @keyframes gentleFloat {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateY(0px);
   }
   50% {
@@ -102,93 +216,13 @@ body {
   animation: gentleFloat 3s ease-in-out infinite;
 }
 
-/* Uiverse-inspired Calming Breathing Loader */
-@keyframes breatheRing {
-  0%, 100% {
-    transform: scale(0.75);
-    opacity: 0.35;
-  }
-  50% {
-    transform: scale(1.15);
-    opacity: 0.9;
-  }
+/* MapLibre Attribution Compact Dark/Light Polish */
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background-color: rgba(14, 20, 38, 0.55) !important;
+  color: rgba(241, 244, 248, 0.7) !important;
+  backdrop-filter: blur(8px);
 }
-
-.uiverse-breathing-loader {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  margin: 0 auto;
-}
-
-.uiverse-breathing-loader::before,
-.uiverse-breathing-loader::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  border: 2px solid rgba(229, 152, 139, 0.6);
-  animation: breatheRing 2.8s ease-in-out infinite;
-}
-
-.uiverse-breathing-loader::after {
-  border-color: rgba(242, 198, 138, 0.45);
-  animation-delay: 1.4s;
-}
-
-/* Uiverse-inspired Soft Glow Letter Card */
-.uiverse-letter-card {
-  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.35s ease;
-}
-
-.uiverse-letter-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(229, 152, 139, 0.28);
-  box-shadow: 0 12px 32px -12px rgba(229, 152, 139, 0.14);
-}
-
-/* Uiverse-inspired Smooth Toggle Switch */
-.uiverse-switch {
-  position: relative;
-  display: inline-block;
-  width: 46px;
-  height: 26px;
-  flex-shrink: 0;
-}
-
-.uiverse-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.uiverse-slider {
-  position: absolute;
-  cursor: pointer;
-  inset: 0;
-  background-color: rgba(255, 255, 255, 0.12);
-  border-radius: 9999px;
-  transition: 0.3s ease;
-}
-
-.uiverse-slider::before {
-  content: "";
-  position: absolute;
-  height: 20px;
-  width: 20px;
-  left: 3px;
-  bottom: 3px;
-  background-color: #f4ebe1;
-  border-radius: 50%;
-  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.uiverse-switch input:checked + .uiverse-slider {
-  background-color: #d97d70;
-  box-shadow: 0 0 14px rgba(217, 125, 112, 0.45);
-}
-
-.uiverse-switch input:checked + .uiverse-slider::before {
-  transform: translateX(20px);
-  background-color: #180f12;
+html.light .maplibregl-ctrl-attrib.maplibregl-compact {
+  background-color: rgba(255, 255, 255, 0.65) !important;
+  color: #16263a !important;
 }

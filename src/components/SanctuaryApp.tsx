@@ -3,23 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthModal, UserProfile } from "./AuthModal";
 import { CrisisModal } from "./CrisisModal";
-import { LandingView } from "./LandingView";
+import { EarthGlobe, GlobePost } from "./EarthGlobe";
 import { BlockedScreen, StrikeModal } from "./StrikeModal";
-
-interface FeedPost {
-  id: string;
-  title: string;
-  body: string;
-  mood: string;
-  tags: string[];
-  allowReplies: boolean;
-  empathyCount: number;
-  replyCount: number;
-  createdAt: string;
-  isMine: boolean;
-  hasReacted: boolean;
-  myThreadId: string | null;
-}
 
 interface ThreadSummary {
   id: string;
@@ -65,11 +50,11 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const MOODS = [
-  { id: "heavy", label: "Feeling heavy" },
-  { id: "anxious", label: "Anxious" },
-  { id: "insecure", label: "Insecure" },
-  { id: "overwhelmed", label: "Overwhelmed" },
-  { id: "lonely", label: "Lonely" },
+  { id: "heavy", label: "heavy" },
+  { id: "anxious", label: "anxious" },
+  { id: "insecure", label: "insecure" },
+  { id: "overwhelmed", label: "overwhelmed" },
+  { id: "lonely", label: "lonely" },
 ];
 
 const TAG_OPTIONS = [
@@ -81,7 +66,6 @@ const TAG_OPTIONS = [
   "Family",
   "Heartbreak",
   "College",
-  "Just Need Someone to Listen",
 ];
 
 const WARM_EMOJIS = [
@@ -107,25 +91,25 @@ const COMFORT_STICKERS: Record<
     emoji: "🫂",
     title: "Sending a warm hug",
     subtitle: "You don't have to hold it all together right now.",
-    gradient: "from-[#e5988b]/25 to-[#f2c68a]/15 border-[#e5988b]/35",
+    gradient: "from-rose-400/25 to-amber-300/15 border-rose-300/35",
   },
   "[sticker:breathe]": {
     emoji: "🌿",
     title: "Take a slow breath",
     subtitle: "Inhale gently... exhale. One moment at a time.",
-    gradient: "from-[#9ad1c2]/25 to-[#8fb8de]/15 border-[#9ad1c2]/35",
+    gradient: "from-teal-400/25 to-sky-300/15 border-teal-300/35",
   },
   "[sticker:not-alone]": {
     emoji: "🕯️",
     title: "You are not alone",
     subtitle: "I'm right here sitting with you in the quiet.",
-    gradient: "from-[#f2c68a]/25 to-[#e5988b]/15 border-[#f2c68a]/35",
+    gradient: "from-amber-300/25 to-rose-300/15 border-amber-300/35",
   },
   "[sticker:sunshine]": {
     emoji: "🌅",
     title: "Tomorrow is a fresh page",
     subtitle: "Even the longest night eventually softens into morning.",
-    gradient: "from-[#e0936d]/25 to-[#d4a5c9]/15 border-[#e0936d]/35",
+    gradient: "from-orange-300/25 to-purple-300/15 border-orange-300/35",
   },
 };
 
@@ -147,23 +131,28 @@ export function SanctuaryApp() {
   const [authLoading, setAuthLoading] = useState(true);
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<"home" | "feed" | "write" | "messages">(
-    "home"
-  );
+  // Theme (Dark = Moonlight Glass default, Light = Daytime Sky)
+  const [isLight, setIsLight] = useState(false);
+
+  // Modals & Popovers
   const [showAuth, setShowAuth] = useState(false);
   const [showCrisis, setShowCrisis] = useState(false);
   const [crisisFromNudge, setCrisisFromNudge] = useState(false);
   const [strikeMessage, setStrikeMessage] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // PWA Install & OS Notification state
+  // Jar ("My Clouds" & Messages) Modal
+  const [showJar, setShowJar] = useState(false);
+  const [jarTab, setJarTab] = useState<"messages" | "mine" | "felt">(
+    "messages"
+  );
+
+  // PWA & OS Notifications
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isIosInstallable, setIsIosInstallable] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
-
-  // Notifications state
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [warmAlert, setWarmAlert] = useState<{
     title: string;
@@ -172,28 +161,28 @@ export function SanctuaryApp() {
   const [hasUnread, setHasUnread] = useState(false);
   const knownThreadSnapshotsRef = useRef<Map<string, string> | null>(null);
 
-  // Feed state
-  const [posts, setPosts] = useState<FeedPost[]>([]);
-  const [feedLoading, setFeedLoading] = useState(true);
-  const [selectedTag, setSelectedTag] = useState("");
-  const [needsListener, setNeedsListener] = useState(false);
-  const [mineOnly, setMineOnly] = useState(false);
+  // Globe & Posts state
+  const [posts, setPosts] = useState<GlobePost[]>([]);
+  const [selectedPost, setSelectedPost] = useState<GlobePost | null>(null);
+  const [flyTrigger, setFlyTrigger] = useState(0);
+  const [diceSpin, setDiceSpin] = useState(false);
+  const [showCoach, setShowCoach] = useState(true);
   const [burstPostId, setBurstPostId] = useState<string | null>(null);
 
-  // Reach Out modal state
-  const [reachOutPost, setReachOutPost] = useState<FeedPost | null>(null);
+  // Bottom Dock Composer state
+  const [draftText, setDraftText] = useState("");
+  const [draftMood, setDraftMood] = useState("heavy");
+  const [draftTags, setDraftTags] = useState<string[]>([]);
+  const [allowReplies, setAllowReplies] = useState(true);
+  const [showComposerOptions, setShowComposerOptions] = useState(false);
+  const [postSubmitting, setPostSubmitting] = useState(false);
+
+  // Reach Out modal
+  const [reachOutPost, setReachOutPost] = useState<GlobePost | null>(null);
   const [reachOutText, setReachOutText] = useState("");
   const [reachOutSending, setReachOutSending] = useState(false);
 
-  // Write form state
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [mood, setMood] = useState("heavy");
-  const [tags, setTags] = useState<string[]>([]);
-  const [allowReplies, setAllowReplies] = useState(true);
-  const [postSubmitting, setPostSubmitting] = useState(false);
-
-  // Messages state
+  // Messages & Chat state
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [activeThread, setActiveThread] = useState<ThreadDetail | null>(null);
@@ -206,13 +195,18 @@ export function SanctuaryApp() {
   >(null);
 
   useEffect(() => {
+    document.documentElement.classList.toggle("light", isLight);
+  }, [isLight]);
+
+  useEffect(() => {
     try {
       const saved = localStorage.getItem("omc_notifications_enabled");
-      if (saved !== null) {
-        setNotificationsEnabled(saved === "true");
+      if (saved !== null) setNotificationsEnabled(saved === "true");
+      if (localStorage.getItem("omc_seen_coach") === "1") {
+        setShowCoach(false);
       }
     } catch {
-      // ignore storage errors
+      // ignore
     }
 
     if ("serviceWorker" in navigator) {
@@ -225,8 +219,7 @@ export function SanctuaryApp() {
     setIsStandalone(standalone);
 
     const ua = navigator.userAgent.toLowerCase();
-    const isIos = /iphone|ipad|ipod/.test(ua);
-    if (isIos && !standalone) {
+    if (/iphone|ipad|ipod/.test(ua) && !standalone) {
       setIsIosInstallable(true);
     }
 
@@ -235,28 +228,18 @@ export function SanctuaryApp() {
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
-    return () => {
+    return () =>
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
-    };
   }, []);
 
-  async function handleInstallApp() {
-    if (installPrompt) {
-      await installPrompt.prompt();
-      const choice = await installPrompt.userChoice;
-      if (choice.outcome === "accepted") {
-        setInstallPrompt(null);
-        showToast("Off My Chest installed! You can open it like an app.");
-      }
-    } else if (isIosInstallable) {
-      setShowIosGuide(true);
-    }
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 4000);
   }
 
   function showOsNotification(title: string, bodyText: string) {
     if (typeof window === "undefined" || !("Notification" in window)) return;
     if (Notification.permission !== "granted") return;
-
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.ready
         .then((reg) => {
@@ -284,7 +267,6 @@ export function SanctuaryApp() {
     ) {
       await Notification.requestPermission();
     }
-
     setNotificationsEnabled(next);
     try {
       localStorage.setItem("omc_notifications_enabled", String(next));
@@ -292,15 +274,21 @@ export function SanctuaryApp() {
       // ignore
     }
     showToast(
-      next
-        ? "Warm support notifications turned on."
-        : "Support notifications paused."
+      next ? "Support alerts turned on." : "Support alerts paused."
     );
   }
 
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+  async function handleInstallApp() {
+    if (installPrompt) {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") {
+        setInstallPrompt(null);
+        showToast("Off My Chest installed!");
+      }
+    } else if (isIosInstallable) {
+      setShowIosGuide(true);
+    }
   }
 
   const loadMe = useCallback(async () => {
@@ -319,28 +307,19 @@ export function SanctuaryApp() {
     }
   }, []);
 
-  const loadPosts = useCallback(
-    async (silent = false) => {
-      if (!silent) setFeedLoading(true);
-      try {
-        const params = new URLSearchParams();
-        if (selectedTag) params.set("tag", selectedTag);
-        if (needsListener) params.set("needsListener", "1");
-        if (mineOnly) params.set("mine", "1");
-
-        const res = await fetch(`/api/posts?${params.toString()}`);
-        const data = await res.json();
-        if (res.status === 403 && data.ipBlocked) {
-          setBlockedReason(data.error);
-          return;
-        }
-        setPosts(data.posts ?? []);
-      } finally {
-        if (!silent) setFeedLoading(false);
-      }
-    },
-    [selectedTag, needsListener, mineOnly]
-  );
+  const loadPosts = useCallback(async () => {
+    const res = await fetch("/api/posts");
+    const data = await res.json();
+    if (res.status === 403 && data.ipBlocked) {
+      setBlockedReason(data.error);
+      return;
+    }
+    const list: GlobePost[] = data.posts ?? [];
+    setPosts(list);
+    setSelectedPost((prev) =>
+      prev ? list.find((p) => p.id === prev.id) ?? null : null
+    );
+  }, []);
 
   const loadThreads = useCallback(async () => {
     if (!user) return;
@@ -365,10 +344,7 @@ export function SanctuaryApp() {
           setHasUnread(true);
           if (notificationsEnabled) {
             const msg = "Someone gentle just reached out to listen to you 🤍";
-            setWarmAlert({
-              title: msg,
-              threadId: t.id,
-            });
+            setWarmAlert({ title: msg, threadId: t.id });
             showOsNotification("Off My Chest", msg);
           }
           break;
@@ -376,7 +352,7 @@ export function SanctuaryApp() {
           prevSig &&
           curSig &&
           prevSig !== curSig &&
-          (tab !== "messages" || activeThreadId !== t.id)
+          (!showJar || jarTab !== "messages" || activeThreadId !== t.id)
         ) {
           setHasUnread(true);
           if (notificationsEnabled) {
@@ -384,10 +360,7 @@ export function SanctuaryApp() {
               t.role === "author"
                 ? "You received a warm message from a listener 🤍"
                 : `New message from ${t.displayName}`;
-            setWarmAlert({
-              title: msg,
-              threadId: t.id,
-            });
+            setWarmAlert({ title: msg, threadId: t.id });
             showOsNotification("Off My Chest", msg);
           }
           break;
@@ -395,7 +368,7 @@ export function SanctuaryApp() {
       }
     }
     knownThreadSnapshotsRef.current = nextMap;
-  }, [user, notificationsEnabled, tab, activeThreadId]);
+  }, [user, notificationsEnabled, showJar, jarTab, activeThreadId]);
 
   const loadActiveThread = useCallback(async (threadId: string) => {
     const res = await fetch(`/api/threads/${threadId}`);
@@ -411,19 +384,11 @@ export function SanctuaryApp() {
   }, [loadMe]);
 
   useEffect(() => {
-    loadPosts(false);
+    loadPosts();
+    const timer = setInterval(loadPosts, 6000);
+    return () => clearInterval(timer);
   }, [loadPosts, user]);
 
-  // Silent background polling on Feed so new posts/likes appear without refreshing
-  useEffect(() => {
-    if (tab !== "feed") return;
-    const timer = setInterval(() => {
-      loadPosts(true);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [tab, loadPosts]);
-
-  // Global background polling for Threads & Warm Notifications
   useEffect(() => {
     if (!user) {
       setThreads([]);
@@ -433,31 +398,103 @@ export function SanctuaryApp() {
       return;
     }
     loadThreads();
-    const timer = setInterval(() => {
-      loadThreads();
-    }, 3000);
+    const timer = setInterval(loadThreads, 3000);
     return () => clearInterval(timer);
   }, [user, loadThreads]);
 
-  // Fast 2-second live polling inside active chat
   useEffect(() => {
-    if (!activeThreadId || tab !== "messages") return;
+    if (!activeThreadId || !showJar || jarTab !== "messages") return;
     loadActiveThread(activeThreadId);
-    const timer = setInterval(() => {
-      loadActiveThread(activeThreadId);
-    }, 2000);
+    const timer = setInterval(() => loadActiveThread(activeThreadId), 2000);
     return () => clearInterval(timer);
-  }, [activeThreadId, tab, loadActiveThread]);
+  }, [activeThreadId, showJar, jarTab, loadActiveThread]);
 
   if (blockedReason) {
     return <BlockedScreen reason={blockedReason} />;
   }
 
-  async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setUser(null);
-    setTab("home");
-    showToast("Signed out safely.");
+  function dismissCoach() {
+    setShowCoach(false);
+    try {
+      localStorage.setItem("omc_seen_coach", "1");
+    } catch {
+      // ignore
+    }
+  }
+
+  function handleSelectCloud(post: GlobePost) {
+    dismissCoach();
+    setSelectedPost(post);
+  }
+
+  function handleRandomCloud() {
+    if (posts.length === 0) {
+      showToast("The sky is quiet right now—release the first cloud!");
+      return;
+    }
+    dismissCoach();
+    setDiceSpin(true);
+    setTimeout(() => setDiceSpin(false), 600);
+    const pool =
+      posts.length > 1 && selectedPost
+        ? posts.filter((p) => p.id !== selectedPost.id)
+        : posts;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    setSelectedPost(pick);
+    setFlyTrigger((c) => c + 1);
+  }
+
+  async function handleReleaseThought(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user) {
+      setShowAuth(true);
+      return;
+    }
+    if (draftText.trim().length < 10) {
+      showToast("Write at least 10 characters to release a cloud.");
+      return;
+    }
+    setPostSubmitting(true);
+    try {
+      const res = await fetch("/api/posts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "",
+          body: draftText,
+          mood: draftMood,
+          tags: draftTags,
+          allowReplies,
+        }),
+      });
+      const data = await res.json();
+      if (res.status === 403 && data.ipBlocked) {
+        setBlockedReason(data.error);
+        return;
+      }
+      if (res.status === 422 && data.code === "HATE_STRIKE_1") {
+        setStrikeMessage(data.error);
+        return;
+      }
+      if (!res.ok) {
+        showToast(data.error || "Could not release cloud.");
+        return;
+      }
+      setDraftText("");
+      setDraftTags([]);
+      setAllowReplies(true);
+      setShowComposerOptions(false);
+      setPosts((prev) => [data.post, ...prev]);
+      setSelectedPost(data.post);
+      setFlyTrigger((c) => c + 1);
+      showToast("Released into the sky. You are not alone.");
+      if (data.crisisNudge) {
+        setCrisisFromNudge(true);
+        setShowCrisis(true);
+      }
+    } finally {
+      setPostSubmitting(false);
+    }
   }
 
   async function handleEmpathy(postId: string) {
@@ -465,16 +502,17 @@ export function SanctuaryApp() {
       setShowAuth(true);
       return;
     }
-
-    // Optimistic UI update + heart burst effect
     const target = posts.find((p) => p.id === postId);
     if (target && !target.hasReacted) {
       setBurstPostId(postId);
-      setTimeout(() => setBurstPostId((cur) => (cur === postId ? null : cur)), 750);
+      setTimeout(
+        () => setBurstPostId((cur) => (cur === postId ? null : cur)),
+        750
+      );
     }
 
-    setPosts((prev) =>
-      prev.map((p) =>
+    const updateList = (list: GlobePost[]) =>
+      list.map((p) =>
         p.id === postId
           ? {
               ...p,
@@ -484,7 +522,19 @@ export function SanctuaryApp() {
                 : p.empathyCount + 1,
             }
           : p
-      )
+      );
+
+    setPosts(updateList);
+    setSelectedPost((prev) =>
+      prev && prev.id === postId
+        ? {
+            ...prev,
+            hasReacted: !prev.hasReacted,
+            empathyCount: prev.hasReacted
+              ? Math.max(0, prev.empathyCount - 1)
+              : prev.empathyCount + 1,
+          }
+        : prev
     );
 
     const res = await fetch(`/api/posts/${postId}/empathy`, { method: "POST" });
@@ -501,15 +551,23 @@ export function SanctuaryApp() {
             : p
         )
       );
+      setSelectedPost((prev) =>
+        prev && prev.id === postId
+          ? {
+              ...prev,
+              hasReacted: data.hasReacted,
+              empathyCount: data.empathyCount,
+            }
+          : prev
+      );
     }
   }
 
   async function handleDeletePost(postId: string) {
     setPosts((prev) => prev.filter((p) => p.id !== postId));
+    if (selectedPost?.id === postId) setSelectedPost(null);
     const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" });
-    if (res.ok) {
-      showToast("Your post has been removed.");
-    }
+    if (res.ok) showToast("Cloud dissolved.");
   }
 
   async function handleReport(targetType: "post" | "thread", targetId: string) {
@@ -526,51 +584,7 @@ export function SanctuaryApp() {
         reason: "User reported unsafe or harmful content",
       }),
     });
-    if (res.ok) {
-      showToast("Thank you for keeping this space safe. Report submitted.");
-    }
-  }
-
-  async function handleCreatePost(e: React.FormEvent) {
-    e.preventDefault();
-    if (!user) {
-      setShowAuth(true);
-      return;
-    }
-    setPostSubmitting(true);
-    try {
-      const res = await fetch("/api/posts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, body, mood, tags, allowReplies }),
-      });
-      const data = await res.json();
-      if (res.status === 403 && data.ipBlocked) {
-        setBlockedReason(data.error);
-        return;
-      }
-      if (res.status === 422 && data.code === "HATE_STRIKE_1") {
-        setStrikeMessage(data.error);
-        return;
-      }
-      if (!res.ok) {
-        showToast(data.error || "Could not publish post.");
-        return;
-      }
-      setTitle("");
-      setBody("");
-      setTags([]);
-      setAllowReplies(true);
-      setPosts((prev) => [data.post, ...prev]);
-      setTab("feed");
-      showToast("Shared anonymously. You are not alone.");
-      if (data.crisisNudge) {
-        setCrisisFromNudge(true);
-        setShowCrisis(true);
-      }
-    } finally {
-      setPostSubmitting(false);
-    }
+    if (res.ok) showToast("Thank you for keeping the sky safe. Reported.");
   }
 
   async function handleReachOutSubmit(e: React.FormEvent) {
@@ -604,10 +618,11 @@ export function SanctuaryApp() {
       setReachOutPost(null);
       setReachOutText("");
       await loadThreads();
-      await loadPosts(true);
+      await loadPosts();
       setActiveThreadId(data.threadId);
-      setTab("messages");
-      showToast("Anonymous support message sent.");
+      setJarTab("messages");
+      setShowJar(true);
+      showToast("Anonymous support sent.");
     } finally {
       setReachOutSending(false);
     }
@@ -635,20 +650,13 @@ export function SanctuaryApp() {
         showToast(data.error || "Could not send message.");
         return;
       }
-      if (textToSend === chatInput) {
-        setChatInput("");
-      }
+      if (textToSend === chatInput) setChatInput("");
       setShowPicker(false);
       setMessages((prev) => [...prev, data.message]);
       loadThreads();
     } finally {
       setChatSending(false);
     }
-  }
-
-  async function handleSendChatMessage(e: React.FormEvent) {
-    e.preventDefault();
-    await sendChatPayload(chatInput);
   }
 
   async function handleConnectAction(
@@ -673,14 +681,12 @@ export function SanctuaryApp() {
         }
       }
       if (action === "request") {
-        showToast(
-          "Connection request sent. Profiles stay hidden unless they accept."
-        );
+        showToast("Connection request sent. Profiles stay hidden unless accepted.");
       } else if (action === "accept") {
-        showToast("You are now connected! Profiles are visible to each other.");
+        showToast("Connected! Profiles are now visible to each other.");
       } else if (action === "block") {
         setConfirmBlockThreadId(null);
-        showToast("Listener blocked. You can unblock them anytime in Messages.");
+        showToast("Listener blocked. You can unblock them anytime.");
       } else if (action === "unblock") {
         setActiveThreadId(id);
         showToast("Listener unblocked.");
@@ -688,26 +694,34 @@ export function SanctuaryApp() {
     }
   }
 
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    setShowJar(false);
+    showToast("Signed out safely.");
+  }
+
   const anonymousThreads = threads.filter(
     (t) => t.status !== "connected" && t.status !== "blocked"
   );
   const connectedThreads = threads.filter((t) => t.status === "connected");
   const blockedThreads = threads.filter((t) => t.status === "blocked");
+  const myPosts = posts.filter((p) => p.isMine);
+  const feltPosts = posts.filter((p) => p.hasReacted);
+  const waitingCount = posts.filter(
+    (p) => p.allowReplies && p.replyCount === 0
+  ).length;
 
   function renderMessageBody(text: string) {
     const sticker = COMFORT_STICKERS[text.trim()];
     if (sticker) {
       return (
         <div
-          className={`sticker-gentle-float rounded-2xl border bg-gradient-to-br p-3.5 text-center ${sticker.gradient}`}
+          className={`sticker-gentle-float rounded-2xl border bg-gradient-to-br p-3 text-center ${sticker.gradient}`}
         >
-          <div className="text-3xl">{sticker.emoji}</div>
-          <div className="font-editorial mt-1.5 text-lg font-medium text-[#fbf5ef]">
-            {sticker.title}
-          </div>
-          <div className="mt-0.5 text-xs text-[#dfd3ca]">
-            {sticker.subtitle}
-          </div>
+          <div className="text-2xl">{sticker.emoji}</div>
+          <div className="font-hand mt-1 text-xl font-bold">{sticker.title}</div>
+          <div className="text-[11px] opacity-80">{sticker.subtitle}</div>
         </div>
       );
     }
@@ -715,76 +729,40 @@ export function SanctuaryApp() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      {/* Warm Header */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#120e16]/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <button
-            onClick={() => setTab("home")}
-            className="flex items-center gap-2.5 text-left"
-          >
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#e8998d]/15 text-[#f4b6ac]">
-              <svg
-                className="h-5 w-5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.8}
-                  d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
-                />
-              </svg>
-            </div>
-            <div>
-              <span className="font-editorial block text-xl font-medium tracking-tight text-[#fbf5ef]">
-                Off My Chest
-              </span>
-              <span className="font-handwritten block text-sm leading-none text-[#e5988b]">
-                you are safe here
-              </span>
-            </div>
-          </button>
+    <div
+      className={`relative h-screen w-screen overflow-hidden ${
+        isLight ? "text-[#16263a]" : "text-[#F1F4F8]"
+      }`}
+    >
+      {/* 4-Layer 3D Earth & Floating Clouds */}
+      <EarthGlobe
+        posts={posts}
+        selectedPostId={selectedPost?.id ?? null}
+        flyTrigger={flyTrigger}
+        isLight={isLight}
+        onSelectPost={handleSelectCloud}
+      />
 
-          <nav className="flex items-center gap-1 rounded-2xl bg-[#1a1421] p-1 text-xs sm:text-sm">
-            <button
-              onClick={() => setTab("home")}
-              className={`rounded-xl px-3 py-1.5 font-medium transition ${
-                tab === "home"
-                  ? "bg-[#e8998d]/20 text-[#f9c6be]"
-                  : "text-[#b8a9a0] hover:text-white"
-              }`}
-            >
-              Home
-            </button>
-            <button
-              onClick={() => setTab("feed")}
-              className={`rounded-xl px-3 py-1.5 font-medium transition ${
-                tab === "feed"
-                  ? "bg-[#e8998d]/20 text-[#f9c6be]"
-                  : "text-[#b8a9a0] hover:text-white"
-              }`}
-            >
-              Read & Listen
-            </button>
-            <button
-              onClick={() => {
-                if (!user) {
-                  setShowAuth(true);
-                } else {
-                  setTab("write");
-                }
-              }}
-              className={`rounded-xl px-3 py-1.5 font-medium transition ${
-                tab === "write"
-                  ? "bg-[#e8998d]/20 text-[#f9c6be]"
-                  : "text-[#b8a9a0] hover:text-white"
-              }`}
-            >
-              Write
-            </button>
+      {/* Top HUD */}
+      <header
+        className="pointer-events-none fixed inset-x-0 top-0 z-[3] flex items-start justify-between px-5 pt-4 pb-8 sm:px-6"
+        style={{
+          background: isLight
+            ? "linear-gradient(rgba(255,255,255,0.45), rgba(255,255,255,0))"
+            : "linear-gradient(rgba(0,0,0,0.58), rgba(0,0,0,0))",
+          textShadow: isLight ? "none" : "0 1px 8px rgba(0,0,0,0.8)",
+        }}
+      >
+        {/* Top-Left Brand + Pills */}
+        <div className="pointer-events-auto">
+          <div className="font-hand text-[32px] font-bold leading-none">
+            off my chest
+          </div>
+          <div className="mt-1 text-[13px] opacity-75">
+            tap any cloud to read &amp; comfort a stranger
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               onClick={() => {
                 if (!user) {
@@ -792,34 +770,86 @@ export function SanctuaryApp() {
                 } else {
                   setHasUnread(false);
                   setWarmAlert(null);
-                  setTab("messages");
+                  setShowJar(true);
                 }
               }}
-              className={`relative flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-medium transition ${
-                tab === "messages"
-                  ? "bg-[#e8998d]/20 text-[#f9c6be]"
-                  : "text-[#b8a9a0] hover:text-white"
-              }`}
+              className="glass-surface font-hand relative inline-flex items-center gap-2 rounded-[12px] px-3 py-1.5 text-[19px] font-bold leading-none transition hover:scale-[1.03]"
             >
-              Messages
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="4" y="3" width="16" height="18" rx="2" />
+                <path d="M12 10.2c-.8-1.2-2.6-1-3 .4-.4 1.3.9 2.7 3 4.2 2.1-1.5 3.4-2.9 3-4.2-.4-1.4-2.2-1.6-3-.4z" />
+              </svg>
+              <span>my clouds</span>
               {anonymousThreads.length + connectedThreads.length > 0 && (
-                <span className="rounded-full bg-[#e8998d]/25 px-1.5 py-0.5 text-[10px] text-[#fbd2cb]">
+                <span className="font-ui rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold">
                   {anonymousThreads.length + connectedThreads.length}
                 </span>
               )}
               {hasUnread && (
-                <span className="h-2 w-2 rounded-full bg-[#f2c68a] shadow-[0_0_8px_#f2c68a]" />
+                <span className="h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]" />
               )}
             </button>
-          </nav>
 
-          <div className="flex items-center gap-2">
+            {!authLoading &&
+              (user ? (
+                <div className="glass-surface inline-flex items-center gap-2 rounded-[12px] px-3 py-1.5 text-xs">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: user.avatar_color }}
+                  />
+                  <span className="font-medium">{user.pen_name}</span>
+                  <button
+                    onClick={handleLogout}
+                    className="opacity-60 hover:opacity-100"
+                  >
+                    sign out
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setShowAuth(true)}
+                  className="glass-surface font-hand rounded-[12px] px-3 py-1.5 text-[18px] font-bold leading-none transition hover:scale-[1.03]"
+                >
+                  sign in
+                </button>
+              ))}
+          </div>
+        </div>
+
+        {/* Top-Right Stats + Controls */}
+        <div className="pointer-events-auto flex flex-col items-end text-right">
+          <div className="font-hand text-[20px] font-semibold leading-none">
+            {posts.length} {posts.length === 1 ? "cloud" : "clouds"} in the sky
+          </div>
+          <div className="mt-1 text-[12px] font-medium opacity-70">
+            {waitingCount} waiting for a listener
+          </div>
+          <button
+            onClick={() => {
+              setCrisisFromNudge(false);
+              setShowCrisis(true);
+            }}
+            className="mt-0.5 text-[12px] opacity-75 underline decoration-current/35 underline-offset-4 hover:opacity-100"
+          >
+            🤍 need urgent help?
+          </button>
+
+          <div className="mt-2.5 flex items-center gap-2">
             {!isStandalone && (installPrompt || isIosInstallable) && (
               <button
                 onClick={handleInstallApp}
-                className="rounded-xl border border-[#e8998d]/35 bg-[#e8998d]/10 px-2.5 py-1.5 text-xs font-medium text-[#f4b6ac] transition hover:bg-[#e8998d]/20"
+                className="glass-surface rounded-[12px] px-2.5 py-2 text-[11px] font-medium transition hover:scale-105"
               >
-                + Install App
+                + App
               </button>
             )}
 
@@ -828,65 +858,367 @@ export function SanctuaryApp() {
                 onClick={toggleNotifications}
                 title={
                   notificationsEnabled
-                    ? "Warm support notifications are ON (click to pause)"
-                    : "Support notifications are OFF (click to turn on)"
+                    ? "Support notifications ON"
+                    : "Support notifications OFF"
                 }
-                className={`rounded-xl border px-2.5 py-1.5 text-xs transition ${
-                  notificationsEnabled
-                    ? "border-[#f2c68a]/35 bg-[#f2c68a]/10 text-[#f2c68a]"
-                    : "border-white/10 bg-white/5 text-[#8e7d75]"
-                }`}
+                className="glass-surface flex h-9 w-9 items-center justify-center rounded-[12px] text-sm transition hover:scale-105"
               >
-                {notificationsEnabled ? "🔔 Alerts On" : "🔕 Alerts Off"}
+                {notificationsEnabled ? "🔔" : "🔕"}
               </button>
             )}
 
             <button
-              onClick={() => {
-                setCrisisFromNudge(false);
-                setShowCrisis(true);
-              }}
-              className="rounded-xl border border-[#9ad1c2]/35 bg-[#9ad1c2]/10 px-3 py-1.5 text-xs font-medium text-[#9ad1c2] transition hover:bg-[#9ad1c2]/20"
+              onClick={() => setIsLight((v) => !v)}
+              title={isLight ? "Switch to night sky" : "Switch to daytime sky"}
+              className="glass-surface flex h-9 w-9 items-center justify-center rounded-[12px] transition hover:scale-105"
             >
-              Need Urgent Help?
+              {isLight ? (
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
             </button>
-
-            {authLoading ? null : user ? (
-              <div className="flex items-center gap-2">
-                <span
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#1a1421] px-2.5 py-1.5 text-xs text-[#f5ede6]"
-                  title="Your pen name is hidden on posts until you choose to connect"
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: user.avatar_color }}
-                  />
-                  {user.pen_name}
-                </span>
-                <button
-                  onClick={handleLogout}
-                  className="rounded-lg px-2 py-1.5 text-xs text-[#b8a9a0] hover:bg-white/5 hover:text-white"
-                >
-                  Sign out
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowAuth(true)}
-                className="rounded-xl bg-gradient-to-r from-[#d97d70] to-[#e0936d] px-3.5 py-1.5 text-xs font-semibold text-[#180f12] transition hover:brightness-105"
-              >
-                Join Anonymously
-              </button>
-            )}
           </div>
         </div>
       </header>
 
+      {/* First-Visit Coach Bubble */}
+      {showCoach && posts.length > 0 && !selectedPost && (
+        <div className="pointer-events-none fixed inset-x-0 top-[34%] z-[4] flex justify-center">
+          <button
+            onClick={() => handleSelectCloud(posts[0])}
+            className="animate-coach-bob pointer-events-auto relative rounded-[14px] bg-[#F4F1E8] px-4 py-2 font-hand text-[20px] font-bold leading-none text-[#141a2c] shadow-xl"
+          >
+            tap a cloud to read it ☁️
+            <span className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 bg-[#F4F1E8]" />
+          </button>
+        </div>
+      )}
+
+      {/* Floating Cloud Reading Card (.read) */}
+      {selectedPost && (
+        <div className="fixed inset-x-0 bottom-[126px] z-[5] flex justify-center px-3">
+          <div
+            className="animate-pop-in relative w-full max-w-[440px] rounded-[26px] border px-6 pt-5 pb-4 shadow-2xl backdrop-blur-md"
+            style={{
+              background: "var(--panel)",
+              color: "var(--ptext)",
+              borderColor: "var(--line)",
+            }}
+          >
+            <button
+              onClick={() => setSelectedPost(null)}
+              className="absolute top-3.5 right-4 rounded-lg px-2 py-0.5 text-lg opacity-55 hover:opacity-100"
+            >
+              ×
+            </button>
+
+            <div className="pr-6 text-[13px]" style={{ color: "var(--muted)" }}>
+              ☁️ someone feeling {selectedPost.mood} ·{" "}
+              {timeAgo(selectedPost.createdAt)}
+            </div>
+
+            {selectedPost.title && (
+              <div className="font-hand mt-2 text-2xl font-bold leading-tight">
+                {selectedPost.title}
+              </div>
+            )}
+
+            <div className="font-hand mt-2 max-h-[210px] overflow-y-auto whitespace-pre-wrap text-[27px] font-semibold leading-[1.16]">
+              {selectedPost.body}
+            </div>
+
+            {selectedPost.tags.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {selectedPost.tags.map((t) => (
+                  <span
+                    key={t}
+                    className="rounded-full bg-black/10 px-2.5 py-0.5 text-[11px]"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    #{t}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div
+              className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-dashed pt-3 text-xs"
+              style={{ borderColor: "var(--line)" }}
+            >
+              <div className="flex items-center gap-2.5" style={{ color: "var(--muted)" }}>
+                {selectedPost.isMine ? (
+                  <button
+                    onClick={() => handleDeletePost(selectedPost.id)}
+                    className="hover:text-rose-400"
+                  >
+                    delete
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => handleReport("post", selectedPost.id)}
+                    className="hover:text-amber-400"
+                  >
+                    report
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleEmpathy(selectedPost.id)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-hand text-[17px] font-bold transition ${
+                    selectedPost.hasReacted
+                      ? "heart-active bg-[#e8486f]/15 text-[#d8325c]"
+                      : "bg-black/10 opacity-85 hover:opacity-100"
+                  }`}
+                >
+                  {burstPostId === selectedPost.id && (
+                    <>
+                      <span className="heart-burst-particle left-2 -top-1">
+                        ♥
+                      </span>
+                      <span
+                        className="heart-burst-particle left-6 -top-2"
+                        style={{ animationDelay: "0.08s" }}
+                      >
+                        🤍
+                      </span>
+                    </>
+                  )}
+                  <span className="heart-icon">♥</span>
+                  <span>felt this</span>
+                  {selectedPost.empathyCount > 0 && (
+                    <span className="font-ui text-[11px]">
+                      {selectedPost.empathyCount}
+                    </span>
+                  )}
+                </button>
+
+                {selectedPost.isMine ? (
+                  <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                    {selectedPost.replyCount} listening
+                  </span>
+                ) : !selectedPost.allowReplies ? (
+                  <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                    diary only
+                  </span>
+                ) : selectedPost.myThreadId ? (
+                  <button
+                    onClick={() => {
+                      setActiveThreadId(selectedPost.myThreadId);
+                      setJarTab("messages");
+                      setShowJar(true);
+                    }}
+                    className="font-hand rounded-full bg-[#141a2c] px-3.5 py-1 text-[17px] font-bold text-[#F4F1E8]"
+                  >
+                    continue chat →
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      if (!user) setShowAuth(true);
+                      else setReachOutPost(selectedPost);
+                    }}
+                    className="font-hand rounded-full bg-[#141a2c] px-3.5 py-1 text-[17px] font-bold text-[#F4F1E8] transition hover:brightness-110"
+                  >
+                    comfort them
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Optional Composer Mood/Tag Drawer above Bottom Dock */}
+      {showComposerOptions && (
+        <div className="fixed inset-x-0 bottom-[114px] z-[5] flex justify-center px-3">
+          <div
+            className="animate-pop-in w-full max-w-[540px] rounded-[20px] border p-4 shadow-2xl backdrop-blur-md"
+            style={{
+              background: "var(--panel)",
+              color: "var(--ptext)",
+              borderColor: "var(--line)",
+            }}
+          >
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span>How does this thought feel?</span>
+              <button
+                onClick={() => setShowComposerOptions(false)}
+                className="opacity-60 hover:opacity-100"
+              >
+                done
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {MOODS.map((m) => (
+                <button
+                  type="button"
+                  key={m.id}
+                  onClick={() => setDraftMood(m.id)}
+                  className={`rounded-full px-3 py-1 text-xs transition ${
+                    draftMood === m.id
+                      ? "bg-[#F4F1E8] font-semibold text-[#141a2c]"
+                      : "bg-black/10 opacity-75 hover:opacity-100"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {TAG_OPTIONS.map((t) => {
+                const active = draftTags.includes(t);
+                return (
+                  <button
+                    type="button"
+                    key={t}
+                    onClick={() => {
+                      if (active) setDraftTags(draftTags.filter((x) => x !== t));
+                      else if (draftTags.length < 3)
+                        setDraftTags([...draftTags, t]);
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] transition ${
+                      active
+                        ? "bg-teal-500/20 text-teal-400 ring-1 ring-teal-400/50"
+                        : "bg-black/10 opacity-65 hover:opacity-100"
+                    }`}
+                  >
+                    #{t}
+                  </button>
+                );
+              })}
+            </div>
+            <label className="mt-3 flex cursor-pointer items-center justify-between border-t border-dashed pt-2.5 text-xs" style={{ borderColor: "var(--line)" }}>
+              <span>Allow kind listeners to comfort me privately</span>
+              <input
+                type="checkbox"
+                checked={allowReplies}
+                onChange={(e) => setAllowReplies(e.target.checked)}
+                className="h-4 w-4 accent-teal-400"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Dock (.dock) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-7 z-[4] flex justify-center px-3 sm:bottom-9">
+        <div className="pointer-events-auto flex w-full max-w-[620px] items-start gap-2.5">
+          <form
+            onSubmit={handleReleaseThought}
+            className="glass-surface flex flex-1 items-center gap-2 rounded-[18px] py-2 pr-2 pl-4 sm:pl-5"
+          >
+            <button
+              type="button"
+              onClick={() => setShowComposerOptions((v) => !v)}
+              title="Mood & privacy options"
+              className="shrink-0 rounded-lg px-1.5 py-1 text-xs opacity-65 transition hover:opacity-100"
+            >
+              ☁️
+            </button>
+            <input
+              type="text"
+              maxLength={4000}
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              placeholder="let a thought float away..."
+              className="font-hand min-w-0 flex-1 bg-transparent text-[22px] font-semibold leading-none focus:outline-none sm:text-[24px]"
+            />
+            <span className="hidden text-[11px] tabular-nums opacity-45 sm:inline">
+              {4000 - draftText.length}
+            </span>
+            <button
+              type="submit"
+              disabled={postSubmitting}
+              className={`font-hand group inline-flex shrink-0 items-center gap-1.5 rounded-[12px] px-3.5 py-2 text-[20px] font-bold leading-none transition hover:brightness-105 disabled:opacity-50 ${
+                isLight
+                  ? "bg-[#16263a] text-[#F4F1E8]"
+                  : "bg-[#F4F1E8] text-[#141a2c] shadow-[0_0_22px_-4px_rgba(244,241,232,0.55)]"
+              }`}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+              >
+                <path d="M7 17L17 7M7 7h10v10" />
+              </svg>
+              <span>{postSubmitting ? "..." : "release"}</span>
+            </button>
+          </form>
+
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={handleRandomCloud}
+              title="Fly to a random cloud"
+              className={`glass-surface flex h-[54px] w-[54px] items-center justify-center rounded-[18px] transition hover:scale-105 ${
+                diceSpin ? "dice-spin" : ""
+              }`}
+            >
+              <svg
+                width="26"
+                height="26"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5" />
+              </svg>
+            </button>
+            <span className="font-hand mt-1 text-[15px] font-bold leading-none opacity-85">
+              random cloud
+            </span>
+          </div>
+        </div>
+      </div>
+
       {/* Warm Support Notification Card */}
       {warmAlert && (
-        <div className="fixed bottom-5 left-5 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-[#f2c68a]/35 bg-[#1e1726] p-4 shadow-2xl">
+        <div
+          className="fixed bottom-28 left-5 z-40 flex max-w-sm items-center gap-3 rounded-2xl border p-4 shadow-2xl backdrop-blur-md"
+          style={{
+            background: "var(--panel)",
+            color: "var(--ptext)",
+            borderColor: "var(--line)",
+          }}
+        >
           <div className="text-xl">🕊️</div>
-          <div className="flex-1 text-xs leading-relaxed text-[#fbf5ef]">
+          <div className="flex-1 text-xs leading-relaxed">
             {warmAlert.title}
           </div>
           <button
@@ -894,767 +1226,493 @@ export function SanctuaryApp() {
               setActiveThreadId(warmAlert.threadId);
               setWarmAlert(null);
               setHasUnread(false);
-              setTab("messages");
+              setJarTab("messages");
+              setShowJar(true);
             }}
-            className="rounded-xl bg-[#f2c68a] px-3 py-1.5 text-xs font-semibold text-[#1a130b] transition hover:brightness-105"
+            className="rounded-xl bg-[#F4F1E8] px-3 py-1.5 text-xs font-semibold text-[#141a2c]"
           >
             Read
           </button>
           <button
             onClick={() => setWarmAlert(null)}
-            className="text-xs text-[#8e7d75] hover:text-white"
+            className="text-xs opacity-60 hover:opacity-100"
           >
             ✕
           </button>
         </div>
       )}
 
-      {/* Toast Notification */}
+      {/* Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-40 rounded-2xl border border-[#e8998d]/30 bg-[#1e1726] px-4 py-2.5 text-sm text-[#fbf5ef] shadow-xl">
+        <div
+          className="fixed top-20 left-1/2 z-50 -translate-x-1/2 rounded-full border px-4 py-2 text-xs shadow-xl backdrop-blur-md"
+          style={{
+            background: "var(--panel)",
+            color: "var(--ptext)",
+            borderColor: "var(--line)",
+          }}
+        >
           {toast}
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
-        {tab === "home" && (
-          <LandingView
-            onStartWriting={() => {
-              if (!user) {
-                setShowAuth(true);
-              } else {
-                setTab("write");
-              }
+      {/* "My Clouds" & Messages Modal (.jar-panel) */}
+      {showJar && (
+        <div className="fixed inset-0 z-[8] flex items-center justify-center bg-black/65 p-4 backdrop-blur-md">
+          <div
+            className="animate-pop-in flex max-h-[84vh] w-full max-w-3xl flex-col rounded-[22px] border p-5 shadow-2xl sm:p-6"
+            style={{
+              background: "var(--panel)",
+              color: "var(--ptext)",
+              borderColor: "var(--line)",
             }}
-            onStartListening={() => setTab("feed")}
-            onOpenCrisis={() => {
-              setCrisisFromNudge(false);
-              setShowCrisis(true);
-            }}
-          />
-        )}
-
-        {tab === "feed" && (
-          <div className="space-y-5">
-            {/* Warm Feed Header */}
-            <div className="rounded-3xl border border-[#e8998d]/20 bg-gradient-to-br from-[#1d1624] to-[#16111c] p-6">
-              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                <div>
-                  <h2 className="font-editorial text-2xl font-medium text-[#fbf5ef] sm:text-3xl">
-                    Quiet voices, waiting to be heard.
-                  </h2>
-                  <p className="mt-1 max-w-2xl text-sm text-[#cbbdb3]">
-                    Read gently. If someone&apos;s words touch your heart, send
-                    them a kind message—anonymously, with no pressure.
-                  </p>
-                </div>
-                <button
-                  onClick={() => (user ? setTab("write") : setShowAuth(true))}
-                  className="uiverse-warm-btn shrink-0 rounded-2xl bg-gradient-to-r from-[#d97d70] to-[#e0936d] px-5 py-2.5 text-sm font-semibold text-[#180f12]"
-                >
-                  Write Anonymously
-                </button>
-              </div>
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-hand text-[32px] font-bold leading-none">
+                my clouds
+              </h2>
+              <button
+                onClick={() => setShowJar(false)}
+                className="rounded-lg px-2.5 py-1 text-lg opacity-60 hover:opacity-100"
+              >
+                ×
+              </button>
             </div>
 
-            {/* Filters */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Tabs */}
+            <div className="mt-3 flex flex-wrap gap-2">
               <button
-                onClick={() => {
-                  setSelectedTag("");
-                  setNeedsListener(false);
-                  setMineOnly(false);
-                }}
-                className={`rounded-full px-3.5 py-1 text-xs font-medium transition ${
-                  !selectedTag && !needsListener && !mineOnly
-                    ? "bg-[#d97d70] text-[#180f12]"
-                    : "border border-white/10 bg-[#1a1421] text-[#cbbdb3] hover:border-white/20"
+                onClick={() => setJarTab("messages")}
+                className={`font-hand rounded-full px-4 py-1 text-[19px] font-bold transition ${
+                  jarTab === "messages"
+                    ? "bg-[#F4F1E8] text-[#141a2c]"
+                    : "bg-black/15 opacity-75 hover:opacity-100"
                 }`}
               >
-                All Stories
+                messages 🤍 {anonymousThreads.length + connectedThreads.length}
               </button>
               <button
-                onClick={() => setNeedsListener((v) => !v)}
-                className={`rounded-full px-3.5 py-1 text-xs font-medium transition ${
-                  needsListener
-                    ? "bg-[#9ad1c2] text-[#111917]"
-                    : "border border-white/10 bg-[#1a1421] text-[#cbbdb3] hover:border-white/20"
+                onClick={() => setJarTab("mine")}
+                className={`font-hand rounded-full px-4 py-1 text-[19px] font-bold transition ${
+                  jarTab === "mine"
+                    ? "bg-[#F4F1E8] text-[#141a2c]"
+                    : "bg-black/15 opacity-75 hover:opacity-100"
                 }`}
               >
-                Needs a Listener (0 replies)
+                released ☁️ {myPosts.length}
               </button>
-              {user && (
-                <button
-                  onClick={() => setMineOnly((v) => !v)}
-                  className={`rounded-full px-3.5 py-1 text-xs font-medium transition ${
-                    mineOnly
-                      ? "bg-[#f4c486] text-[#1a130b]"
-                      : "border border-white/10 bg-[#1a1421] text-[#cbbdb3] hover:border-white/20"
-                  }`}
-                >
-                  My Posts
-                </button>
-              )}
-              <div className="h-4 w-px bg-white/10" />
-              {TAG_OPTIONS.slice(0, 6).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setSelectedTag((prev) => (prev === t ? "" : t))}
-                  className={`rounded-full px-3 py-1 text-xs transition ${
-                    selectedTag === t
-                      ? "bg-[#e8998d]/20 text-[#fbd2cb] ring-1 ring-[#e8998d]/45"
-                      : "border border-white/10 bg-[#1a1421]/70 text-[#a99990] hover:text-[#f5ede6]"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
+              <button
+                onClick={() => setJarTab("felt")}
+                className={`font-hand rounded-full px-4 py-1 text-[19px] font-bold transition ${
+                  jarTab === "felt"
+                    ? "bg-[#F4F1E8] text-[#141a2c]"
+                    : "bg-black/15 opacity-75 hover:opacity-100"
+                }`}
+              >
+                felt ♥ {feltPosts.length}
+              </button>
             </div>
 
-            {/* Posts List */}
-            {feedLoading ? (
-              <div className="py-14 text-center">
-                <div className="uiverse-breathing-loader" />
-                <p className="mt-4 text-sm text-[#b8a9a0]">
-                  Take a slow breath... opening the room gently
-                </p>
-              </div>
-            ) : posts.length === 0 ? (
-              <div className="rounded-3xl border border-white/10 bg-[#1a1421] p-10 text-center">
-                <p className="text-sm text-[#cbbdb3]">
-                  No stories match this filter right now.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {posts.map((post) => (
-                  <article
-                    key={post.id}
-                    className="uiverse-letter-card rounded-3xl border border-white/10 bg-[#1a1421]/90 p-5 sm:p-6"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#a99990]">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-block h-2 w-2 rounded-full bg-[#e8998d]" />
-                        <span>
-                          Someone feeling{" "}
-                          <span className="text-[#f5ede6]">{post.mood}</span>
-                        </span>
-                        <span>·</span>
-                        <span>{timeAgo(post.createdAt)}</span>
-                        {post.isMine && (
-                          <span className="rounded-full bg-[#f4c486]/15 px-2 py-0.5 text-[10px] text-[#f4c486]">
-                            Your post
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        {post.isMine ? (
-                          <button
-                            onClick={() => handleDeletePost(post.id)}
-                            className="text-[#9c8c83] hover:text-rose-300"
-                          >
-                            Delete
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleReport("post", post.id)}
-                            className="text-[#9c8c83] hover:text-[#f4c486]"
-                          >
-                            Report
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {post.title && (
-                      <h3 className="font-editorial mt-3 text-2xl font-medium text-[#fbf5ef]">
-                        {post.title}
-                      </h3>
-                    )}
-                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[#dfd3ca]">
-                      {post.body}
-                    </p>
-
-                    {post.tags.length > 0 && (
-                      <div className="mt-3.5 flex flex-wrap gap-1.5">
-                        {post.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded-full bg-white/5 px-2.5 py-0.5 text-[11px] text-[#cbbdb3]"
-                          >
-                            #{tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3.5">
-                      <button
-                        onClick={() => handleEmpathy(post.id)}
-                        className={`relative inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
-                          post.hasReacted
-                            ? "uiverse-heart-active bg-[#e8998d]/20 text-[#fbd2cb] ring-1 ring-[#e8998d]/40"
-                            : "bg-white/5 text-[#cbbdb3] hover:bg-white/10"
-                        }`}
-                      >
-                        {burstPostId === post.id && (
-                          <>
-                            <span className="heart-burst-particle left-2 -top-1">
-                              ♥
-                            </span>
-                            <span
-                              className="heart-burst-particle left-6 -top-2"
-                              style={{ animationDelay: "0.08s" }}
-                            >
-                              🤍
-                            </span>
-                            <span
-                              className="heart-burst-particle left-10 -top-1"
-                              style={{ animationDelay: "0.15s" }}
-                            >
-                              ♥
-                            </span>
-                          </>
-                        )}
-                        <span className="heart-icon">♥</span>
-                        <span>I hear you</span>
-                        {post.empathyCount > 0 && (
-                          <span className="text-[#b8a9a0]">
-                            · {post.empathyCount}
-                          </span>
-                        )}
-                      </button>
-
-                      {post.isMine ? (
-                        <span className="text-xs text-[#b8a9a0]">
-                          {post.replyCount}{" "}
-                          {post.replyCount === 1 ? "listener" : "listeners"}{" "}
-                          reached out
-                        </span>
-                      ) : !post.allowReplies ? (
-                        <span className="text-xs text-[#8e7d75]">
-                          Vent only · replies turned off
-                        </span>
-                      ) : post.myThreadId ? (
-                        <button
-                          onClick={() => {
-                            setActiveThreadId(post.myThreadId);
-                            setTab("messages");
-                          }}
-                          className="rounded-xl bg-[#9ad1c2]/15 px-3.5 py-1.5 text-xs font-medium text-[#9ad1c2] ring-1 ring-[#9ad1c2]/30 hover:bg-[#9ad1c2]/25"
-                        >
-                          Continue Support Chat →
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            if (!user) {
-                              setShowAuth(true);
-                            } else {
-                              setReachOutPost(post);
-                            }
-                          }}
-                          className="rounded-xl bg-gradient-to-r from-[#d97d70] to-[#e0936d] px-4 py-1.5 text-xs font-semibold text-[#180f12] transition hover:brightness-105"
-                        >
-                          Reach Out & Listen
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === "write" && (
-          <div className="mx-auto max-w-2xl rounded-3xl border border-white/10 bg-[#1a1421]/95 p-6 sm:p-8">
-            <h2 className="font-editorial text-3xl font-medium text-[#fbf5ef]">
-              Get It Off Your Chest
-            </h2>
-            <p className="mt-1.5 text-sm text-[#cbbdb3]">
-              Take your time. Nobody knows your name here, and you don&apos;t
-              have to edit your feelings to make them neat.
-            </p>
-
-            <form onSubmit={handleCreatePost} className="mt-6 space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#dfd3ca]">
-                  How does your heart feel right now?
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {MOODS.map((m) => (
-                    <button
-                      type="button"
-                      key={m.id}
-                      onClick={() => setMood(m.id)}
-                      className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
-                        mood === m.id
-                          ? "bg-[#d97d70] text-[#180f12]"
-                          : "border border-white/10 bg-[#120e16] text-[#cbbdb3] hover:border-white/25"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#dfd3ca]">
-                  Title <span className="text-[#8e7d75]">(optional)</span>
-                </label>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="A few words about what's weighing on you..."
-                  className="w-full rounded-xl border border-white/10 bg-[#120e16] px-3.5 py-2.5 text-sm text-[#fbf5ef] placeholder-[#786862] focus:border-[#e8998d]/60 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#dfd3ca]">
-                  What&apos;s going on?
-                </label>
-                <textarea
-                  required
-                  rows={6}
-                  maxLength={4000}
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder="Let it all out. You are safe and unseen here..."
-                  className="w-full rounded-xl border border-white/10 bg-[#120e16] px-3.5 py-3 text-sm leading-relaxed text-[#fbf5ef] placeholder-[#786862] focus:border-[#e8998d]/60 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#dfd3ca]">
-                  Topics <span className="text-[#8e7d75]">(up to 3)</span>
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {TAG_OPTIONS.map((t) => {
-                    const active = tags.includes(t);
-                    return (
-                      <button
-                        type="button"
-                        key={t}
-                        onClick={() => {
-                          if (active) {
-                            setTags(tags.filter((x) => x !== t));
-                          } else if (tags.length < 3) {
-                            setTags([...tags, t]);
-                          }
-                        }}
-                        className={`rounded-full px-3 py-1 text-xs transition ${
-                          active
-                            ? "bg-[#e8998d]/20 text-[#fbd2cb] ring-1 ring-[#e8998d]/45"
-                            : "border border-white/10 bg-[#120e16] text-[#a99990] hover:text-[#f5ede6]"
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#120e16]/70 p-4">
-                <div>
-                  <div className="text-sm font-medium text-[#fbf5ef]">
-                    Allow listeners to message me anonymously
+            {/* Modal Body */}
+            <div className="mt-4 flex-1 overflow-y-auto">
+              {jarTab === "mine" &&
+                (myPosts.length === 0 ? (
+                  <div className="py-12 text-center text-sm" style={{ color: "var(--muted)" }}>
+                    You haven&apos;t released any clouds yet.
                   </div>
-                  <div className="text-xs text-[#a99990]">
-                    Turn off if you just want to vent without receiving replies.
-                  </div>
-                </div>
-                <label className="uiverse-switch">
-                  <input
-                    type="checkbox"
-                    checked={allowReplies}
-                    onChange={(e) => setAllowReplies(e.target.checked)}
-                  />
-                  <span className="uiverse-slider" />
-                </label>
-              </div>
-
-              <button
-                type="submit"
-                disabled={postSubmitting}
-                className="uiverse-warm-btn w-full rounded-2xl bg-gradient-to-r from-[#d97d70] to-[#e0936d] px-4 py-3 text-sm font-semibold text-[#180f12] disabled:opacity-50"
-              >
-                {postSubmitting ? "Sharing safely..." : "Post Anonymously"}
-              </button>
-            </form>
-          </div>
-        )}
-
-        {tab === "messages" && (
-          <div className="grid min-h-[540px] gap-4 md:grid-cols-[300px_1fr]">
-            {/* Thread List */}
-            <aside className="rounded-3xl border border-white/10 bg-[#1a1421] p-3.5">
-              <div className="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-[#e8998d]">
-                Anonymous Support ({anonymousThreads.length})
-              </div>
-              {anonymousThreads.length === 0 ? (
-                <p className="px-2 pb-4 text-xs text-[#8e7d75]">
-                  No anonymous chats yet. Reach out to someone on the feed or
-                  share a post.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {anonymousThreads.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => setActiveThreadId(t.id)}
-                      className={`w-full rounded-2xl p-2.5 text-left transition ${
-                        activeThreadId === t.id
-                          ? "bg-[#e8998d]/15 ring-1 ring-[#e8998d]/40"
-                          : "hover:bg-white/5"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-[#fbf5ef]">
-                          {t.displayName}
-                        </span>
-                        <span className="text-[10px] text-[#b8a9a0]">
-                          {t.role === "author"
-                            ? "Listening to you"
-                            : "You're helping"}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-[#f4b6ac]">
-                        Re: {t.postTitle}
-                      </div>
-                      {t.lastMessage && (
-                        <div className="mt-1 truncate text-xs text-[#a99990]">
-                          {COMFORT_STICKERS[t.lastMessage]
-                            ? COMFORT_STICKERS[t.lastMessage].title
-                            : t.lastMessage}
-                        </div>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="mb-2 mt-5 border-t border-white/10 px-2 pt-4 text-xs font-semibold uppercase tracking-wider text-[#9ad1c2]">
-                Connected Friends ({connectedThreads.length})
-              </div>
-              {connectedThreads.length === 0 ? (
-                <p className="px-2 text-xs text-[#8e7d75]">
-                  When a post author chooses to connect and you accept, your
-                  profiles appear here.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {connectedThreads.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => setActiveThreadId(t.id)}
-                      className={`w-full rounded-2xl p-2.5 text-left transition ${
-                        activeThreadId === t.id
-                          ? "bg-[#9ad1c2]/15 ring-1 ring-[#9ad1c2]/40"
-                          : "hover:bg-white/5"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 text-xs font-medium text-[#fbf5ef]">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{
-                            backgroundColor:
-                              t.otherProfile?.avatar_color ?? "#9ad1c2",
-                          }}
-                        />
-                        {t.displayName}
-                      </div>
-                      {t.lastMessage && (
-                        <div className="mt-1 truncate text-xs text-[#a99990]">
-                          {COMFORT_STICKERS[t.lastMessage]
-                            ? COMFORT_STICKERS[t.lastMessage].title
-                            : t.lastMessage}
-                        </div>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {blockedThreads.length > 0 && (
-                <>
-                  <div className="mb-2 mt-5 border-t border-white/10 px-2 pt-4 text-xs font-semibold uppercase tracking-wider text-[#8e7d75]">
-                    Blocked ({blockedThreads.length})
-                  </div>
-                  <div className="space-y-1.5">
-                    {blockedThreads.map((t) => (
+                ) : (
+                  <div className="space-y-3">
+                    {myPosts.map((p) => (
                       <div
-                        key={t.id}
-                        className="flex items-center justify-between rounded-2xl border border-white/5 bg-[#120e16]/70 px-3 py-2 text-xs"
+                        key={p.id}
+                        className="rounded-2xl border bg-black/10 p-4"
+                        style={{ borderColor: "var(--line)" }}
                       >
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-[#cbbdb3]">
-                            {t.displayName}
-                          </div>
-                          <div className="truncate text-[10px] text-[#786862]">
-                            Re: {t.postTitle}
+                        <div className="flex items-center justify-between text-xs" style={{ color: "var(--muted)" }}>
+                          <span>
+                            feeling {p.mood} · {timeAgo(p.createdAt)} ·{" "}
+                            {p.replyCount} listening
+                          </span>
+                          <div className="flex gap-3">
+                            <button
+                              onClick={() => {
+                                setShowJar(false);
+                                handleSelectCloud(p);
+                                setFlyTrigger((c) => c + 1);
+                              }}
+                              className="hover:opacity-100"
+                            >
+                              find on globe
+                            </button>
+                            <button
+                              onClick={() => handleDeletePost(p.id)}
+                              className="text-rose-400 hover:underline"
+                            >
+                              delete
+                            </button>
                           </div>
                         </div>
-                        <button
-                          onClick={() => handleConnectAction("unblock", t.id)}
-                          className="ml-2 shrink-0 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-[#9ad1c2] hover:bg-white/5"
-                        >
-                          Unblock
-                        </button>
+                        <p className="font-hand mt-2 text-2xl leading-snug">
+                          {p.body}
+                        </p>
                       </div>
                     ))}
                   </div>
-                </>
-              )}
-            </aside>
+                ))}
 
-            {/* Active Conversation */}
-            <section className="relative flex flex-col rounded-3xl border border-white/10 bg-[#1a1421]">
-              {!activeThread ? (
-                <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-[#a99990]">
-                  Select a conversation on the left to read and reply.
-                </div>
-              ) : (
-                <>
-                  {/* Chat Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        {activeThread.otherProfile && (
-                          <span
-                            className="h-3 w-3 rounded-full"
-                            style={{
-                              backgroundColor:
-                                activeThread.otherProfile.avatar_color,
-                            }}
-                          />
-                        )}
-                        <h3 className="font-editorial text-lg font-medium text-[#fbf5ef]">
-                          {activeThread.displayName}
-                        </h3>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
-                            activeThread.status === "connected"
-                              ? "bg-[#9ad1c2]/15 text-[#9ad1c2]"
-                              : "bg-white/5 text-[#cbbdb3]"
-                          }`}
-                        >
-                          {activeThread.status === "connected"
-                            ? "Connected Profile"
-                            : "100% Anonymous"}
-                        </span>
-                      </div>
-                      {activeThread.otherProfile?.bio && (
-                        <p className="mt-0.5 text-xs text-[#dfd3ca]">
-                          {activeThread.otherProfile.bio}
-                        </p>
-                      )}
-                      <p className="mt-0.5 text-xs text-[#a99990]">
-                        On post: &ldquo;{activeThread.postTitle}&rdquo;
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {activeThread.role === "author" &&
-                        activeThread.status === "anonymous" && (
-                          <button
-                            onClick={() => handleConnectAction("request")}
-                            className="rounded-xl bg-[#9ad1c2] px-3 py-1.5 text-xs font-semibold text-[#111917] transition hover:brightness-105"
-                          >
-                            Connect Profile
-                          </button>
-                        )}
-                      {activeThread.role === "author" &&
-                        activeThread.status === "connect_requested" && (
-                          <span className="rounded-xl bg-[#9ad1c2]/15 px-3 py-1.5 text-xs text-[#9ad1c2]">
-                            Connection Requested...
-                          </span>
-                        )}
-                      {activeThread.role === "author" && (
-                        <button
-                          onClick={() =>
-                            setConfirmBlockThreadId(activeThread.id)
-                          }
-                          className="rounded-xl border border-white/10 px-2.5 py-1.5 text-xs text-[#cbbdb3] hover:border-rose-400/50 hover:text-rose-300"
-                        >
-                          Block
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleReport("thread", activeThread.id)}
-                        className="rounded-xl border border-white/10 px-2.5 py-1.5 text-xs text-[#a99990] hover:text-[#f4c486]"
-                      >
-                        Report
-                      </button>
-                    </div>
+              {jarTab === "felt" &&
+                (feltPosts.length === 0 ? (
+                  <div className="py-12 text-center text-sm" style={{ color: "var(--muted)" }}>
+                    Tap &ldquo;felt this&rdquo; on any cloud to keep it close.
                   </div>
-
-                  {/* Helper Consent Banner */}
-                  {activeThread.role === "helper" &&
-                    activeThread.status === "connect_requested" && (
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#9ad1c2]/30 bg-[#9ad1c2]/10 px-4 py-3 text-xs">
-                        <span className="text-[#bce8dc]">
-                          The author feels safe with you and wants to connect
-                          profiles (reveal pen names & bios).
-                        </span>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => handleConnectAction("accept")}
-                            className="rounded-lg bg-[#9ad1c2] px-3 py-1 font-semibold text-[#111917] hover:brightness-105"
-                          >
-                            Accept & Connect
-                          </button>
-                          <button
-                            onClick={() => handleConnectAction("decline")}
-                            className="rounded-lg bg-white/10 px-3 py-1 text-[#dfd3ca] hover:bg-white/15"
-                          >
-                            Stay Anonymous
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                  {/* Messages */}
-                  <div className="flex-1 space-y-3 overflow-y-auto p-4">
-                    {messages.map((m) => (
+                ) : (
+                  <div className="space-y-3">
+                    {feltPosts.map((p) => (
                       <div
-                        key={m.id}
-                        className={`flex ${
-                          m.isMe ? "justify-end" : "justify-start"
-                        }`}
+                        key={p.id}
+                        onClick={() => {
+                          setShowJar(false);
+                          handleSelectCloud(p);
+                          setFlyTrigger((c) => c + 1);
+                        }}
+                        className="cursor-pointer rounded-2xl border bg-black/10 p-4 transition hover:bg-black/20"
+                        style={{ borderColor: "var(--line)" }}
                       >
-                        <div
-                          className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                            COMFORT_STICKERS[m.body.trim()]
-                              ? "bg-transparent p-0"
-                              : m.isMe
-                                ? "bg-[#d97d70] text-[#180f12]"
-                                : "bg-[#251d2e] text-[#f5ede6]"
-                          }`}
-                        >
-                          {renderMessageBody(m.body)}
-                          <div
-                            className={`mt-1 text-[10px] ${
-                              COMFORT_STICKERS[m.body.trim()]
-                                ? "text-[#a99990]"
-                                : m.isMe
-                                  ? "text-[#3d201c]"
-                                  : "text-[#a99990]"
+                        <div className="text-xs" style={{ color: "var(--muted)" }}>
+                          someone feeling {p.mood} · {timeAgo(p.createdAt)}
+                        </div>
+                        <p className="font-hand mt-1.5 text-2xl leading-snug">
+                          {p.body}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+
+              {jarTab === "messages" && (
+                <div className="grid min-h-[380px] gap-3 md:grid-cols-[240px_1fr]">
+                  {/* Thread Sidebar */}
+                  <aside
+                    className="rounded-2xl border bg-black/10 p-2.5"
+                    style={{ borderColor: "var(--line)" }}
+                  >
+                    <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                      Anonymous ({anonymousThreads.length})
+                    </div>
+                    {anonymousThreads.length === 0 ? (
+                      <p className="px-2 pb-3 text-xs" style={{ color: "var(--muted)" }}>
+                        No anonymous chats yet.
+                      </p>
+                    ) : (
+                      <div className="space-y-1">
+                        {anonymousThreads.map((t) => (
+                          <button
+                            key={t.id}
+                            onClick={() => setActiveThreadId(t.id)}
+                            className={`w-full rounded-xl p-2 text-left text-xs transition ${
+                              activeThreadId === t.id
+                                ? "bg-white/15"
+                                : "hover:bg-white/5"
                             }`}
                           >
-                            {timeAgo(m.createdAt)}
+                            <div className="flex justify-between font-medium">
+                              <span>{t.displayName}</span>
+                              <span className="text-[10px] opacity-60">
+                                {t.role === "author" ? "listener" : "helping"}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] opacity-65">
+                              {COMFORT_STICKERS[t.lastMessage]
+                                ? COMFORT_STICKERS[t.lastMessage].title
+                                : t.lastMessage}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-4 mb-2 border-t border-white/10 px-2 pt-3 text-[11px] font-semibold uppercase tracking-wider text-teal-400">
+                      Connected ({connectedThreads.length})
+                    </div>
+                    {connectedThreads.map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => setActiveThreadId(t.id)}
+                        className={`w-full rounded-xl p-2 text-left text-xs transition ${
+                          activeThreadId === t.id
+                            ? "bg-teal-500/20"
+                            : "hover:bg-white/5"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{
+                              backgroundColor:
+                                t.otherProfile?.avatar_color ?? "#2dd4bf",
+                            }}
+                          />
+                          {t.displayName}
+                        </div>
+                      </button>
+                    ))}
+
+                    {blockedThreads.length > 0 && (
+                      <>
+                        <div className="mt-4 mb-2 border-t border-white/10 px-2 pt-3 text-[11px] font-semibold uppercase tracking-wider opacity-50">
+                          Blocked ({blockedThreads.length})
+                        </div>
+                        {blockedThreads.map((t) => (
+                          <div
+                            key={t.id}
+                            className="flex items-center justify-between rounded-xl px-2 py-1.5 text-xs"
+                          >
+                            <span className="truncate opacity-70">
+                              {t.displayName}
+                            </span>
+                            <button
+                              onClick={() =>
+                                handleConnectAction("unblock", t.id)
+                              }
+                              className="text-[11px] text-teal-400 hover:underline"
+                            >
+                              unblock
+                            </button>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </aside>
+
+                  {/* Chat Pane */}
+                  <section
+                    className="flex flex-col rounded-2xl border bg-black/10"
+                    style={{ borderColor: "var(--line)" }}
+                  >
+                    {!activeThread ? (
+                      <div
+                        className="flex flex-1 items-center justify-center p-6 text-xs"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        Select a conversation on the left.
+                      </div>
+                    ) : (
+                      <>
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-2 border-b p-3"
+                          style={{ borderColor: "var(--line)" }}
+                        >
+                          <div>
+                            <div className="font-hand text-xl font-bold leading-none">
+                              {activeThread.displayName}{" "}
+                              <span className="font-ui ml-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-normal">
+                                {activeThread.status === "connected"
+                                  ? "connected"
+                                  : "anonymous"}
+                              </span>
+                            </div>
+                            {activeThread.otherProfile?.bio && (
+                              <p className="mt-0.5 text-[11px] opacity-75">
+                                {activeThread.otherProfile.bio}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-xs">
+                            {activeThread.role === "author" &&
+                              activeThread.status === "anonymous" && (
+                                <button
+                                  onClick={() => handleConnectAction("request")}
+                                  className="rounded-lg bg-teal-500 px-2.5 py-1 font-semibold text-black"
+                                >
+                                  Connect Profile
+                                </button>
+                              )}
+                            {activeThread.role === "author" &&
+                              activeThread.status === "connect_requested" && (
+                                <span className="text-[11px] text-teal-400">
+                                  Requested...
+                                </span>
+                              )}
+                            {activeThread.role === "author" && (
+                              <button
+                                onClick={() =>
+                                  setConfirmBlockThreadId(activeThread.id)
+                                }
+                                className="rounded-lg border border-white/15 px-2 py-1 opacity-75 hover:text-rose-400"
+                              >
+                                Block
+                              </button>
+                            )}
+                            <button
+                              onClick={() =>
+                                handleReport("thread", activeThread.id)
+                              }
+                              className="rounded-lg border border-white/15 px-2 py-1 opacity-75 hover:text-amber-400"
+                            >
+                              Report
+                            </button>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
 
-                  {/* Emoji & Comfort Sticker Picker */}
-                  {showPicker && (
-                    <div className="mx-3 mb-2 rounded-2xl border border-white/10 bg-[#120e16] p-3 shadow-xl">
-                      <div className="mb-2 text-[11px] font-medium text-[#b8a9a0]">
-                        Warm Emojis
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {WARM_EMOJIS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() =>
-                              setChatInput((prev) => `${prev}${emoji}`)
-                            }
-                            className="rounded-lg bg-white/5 px-2 py-1 text-lg transition hover:scale-110 hover:bg-white/10"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="mb-2 mt-3 text-[11px] font-medium text-[#b8a9a0]">
-                        Comfort Stickers (tap to send)
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {Object.entries(COMFORT_STICKERS).map(([key, s]) => (
-                          <button
-                            key={key}
-                            type="button"
-                            disabled={chatSending}
-                            onClick={() => sendChatPayload(key)}
-                            className={`flex items-center gap-2 rounded-xl border bg-gradient-to-br px-3 py-2 text-left text-xs transition hover:brightness-110 ${s.gradient}`}
-                          >
-                            <span className="text-lg">{s.emoji}</span>
-                            <span className="font-medium text-[#fbf5ef]">
-                              {s.title}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                        {activeThread.role === "helper" &&
+                          activeThread.status === "connect_requested" && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs">
+                              <span>
+                                Author wants to connect &amp; reveal profiles.
+                              </span>
+                              <div className="flex gap-1.5">
+                                <button
+                                  onClick={() => handleConnectAction("accept")}
+                                  className="rounded-lg bg-teal-500 px-2.5 py-1 font-semibold text-black"
+                                >
+                                  Accept
+                                </button>
+                                <button
+                                  onClick={() => handleConnectAction("decline")}
+                                  className="rounded-lg bg-white/10 px-2.5 py-1"
+                                >
+                                  Stay Anonymous
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
-                  {/* Chat Input */}
-                  {activeThread.status === "closed" ? (
-                    <div className="border-t border-white/10 p-3 text-center text-xs text-[#a99990]">
-                      This conversation has been closed.
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={handleSendChatMessage}
-                      className="flex gap-2 border-t border-white/10 p-3"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setShowPicker((v) => !v)}
-                        title="Send warm emoji or comfort sticker"
-                        className="rounded-xl border border-white/10 bg-[#120e16] px-3 py-2 text-sm text-[#f2c68a] transition hover:bg-white/5"
-                      >
-                        🫂
-                      </button>
-                      <input
-                        type="text"
-                        value={chatInput}
-                        onChange={(e) => setChatInput(e.target.value)}
-                        placeholder="Write a kind, supportive message..."
-                        className="flex-1 rounded-xl border border-white/10 bg-[#120e16] px-3.5 py-2 text-sm text-[#fbf5ef] placeholder-[#786862] focus:border-[#e8998d]/60 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={chatSending || !chatInput.trim()}
-                        className="rounded-xl bg-gradient-to-r from-[#d97d70] to-[#e0936d] px-4 py-2 text-sm font-semibold text-[#180f12] transition hover:brightness-105 disabled:opacity-50"
-                      >
-                        Send
-                      </button>
-                    </form>
-                  )}
-                </>
+                        <div className="max-h-[240px] flex-1 space-y-2.5 overflow-y-auto p-3">
+                          {messages.map((m) => (
+                            <div
+                              key={m.id}
+                              className={`flex ${
+                                m.isMe ? "justify-end" : "justify-start"
+                              }`}
+                            >
+                              <div
+                                className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                                  COMFORT_STICKERS[m.body.trim()]
+                                    ? "bg-transparent p-0"
+                                    : m.isMe
+                                      ? "bg-[#F4F1E8] text-[#141a2c]"
+                                      : "bg-white/10"
+                                }`}
+                              >
+                                {renderMessageBody(m.body)}
+                                <div className="mt-1 text-[9px] opacity-55">
+                                  {timeAgo(m.createdAt)}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {showPicker && (
+                          <div
+                            className="mx-2 mb-2 rounded-xl border bg-black/25 p-2.5"
+                            style={{ borderColor: "var(--line)" }}
+                          >
+                            <div className="flex flex-wrap gap-1">
+                              {WARM_EMOJIS.map((em) => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() =>
+                                    setChatInput((prev) => `${prev}${em}`)
+                                  }
+                                  className="rounded-lg px-1.5 py-0.5 text-base hover:bg-white/10"
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="mt-2 grid grid-cols-2 gap-1.5">
+                              {Object.entries(COMFORT_STICKERS).map(
+                                ([key, s]) => (
+                                  <button
+                                    key={key}
+                                    type="button"
+                                    onClick={() => sendChatPayload(key)}
+                                    className={`flex items-center gap-1.5 rounded-lg border bg-gradient-to-br px-2 py-1.5 text-left text-[11px] ${s.gradient}`}
+                                  >
+                                    <span>{s.emoji}</span>
+                                    <span className="font-medium">
+                                      {s.title}
+                                    </span>
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            sendChatPayload(chatInput);
+                          }}
+                          className="flex gap-2 border-t p-2.5"
+                          style={{ borderColor: "var(--line)" }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setShowPicker((v) => !v)}
+                            className="rounded-xl border px-2.5 text-sm"
+                            style={{ borderColor: "var(--line)" }}
+                          >
+                            🫂
+                          </button>
+                          <input
+                            type="text"
+                            value={chatInput}
+                            onChange={(e) => setChatInput(e.target.value)}
+                            placeholder="Write something kind..."
+                            className="flex-1 rounded-xl border bg-black/15 px-3 py-1.5 text-xs focus:outline-none"
+                            style={{ borderColor: "var(--line)" }}
+                          />
+                          <button
+                            type="submit"
+                            disabled={chatSending || !chatInput.trim()}
+                            className="font-hand rounded-xl bg-[#F4F1E8] px-3.5 py-1 text-base font-bold text-[#141a2c] disabled:opacity-50"
+                          >
+                            send
+                          </button>
+                        </form>
+                      </>
+                    )}
+                  </section>
+                </div>
               )}
-            </section>
+            </div>
+
+            <div
+              className="mt-3 border-t pt-2.5 text-center text-[11px]"
+              style={{ borderColor: "var(--line)", color: "var(--muted)" }}
+            >
+              🔒 your identity stays invisible until you choose to connect
+            </div>
           </div>
-        )}
-      </main>
+        </div>
+      )}
 
       {/* Block Confirmation Modal */}
       {confirmBlockThreadId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-rose-400/25 bg-[#1a1421] p-6 shadow-2xl">
-            <h3 className="font-editorial text-2xl font-medium text-[#fbf5ef]">
-              Block this listener?
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div
+            className="animate-pop-in w-full max-w-md rounded-[22px] border p-6 shadow-2xl"
+            style={{
+              background: "var(--panel)",
+              color: "var(--ptext)",
+              borderColor: "var(--line)",
+            }}
+          >
+            <h3 className="font-hand text-3xl font-bold">
+              block this listener?
             </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[#cbbdb3]">
+            <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
               They will no longer be able to see or message you in this
-              conversation. If you ever change your mind, you can unblock them
-              anytime from the Blocked section in Messages.
+              conversation. You can unblock them anytime from Blocked.
             </p>
             <div className="mt-5 flex justify-end gap-2.5">
               <button
                 onClick={() => setConfirmBlockThreadId(null)}
-                className="rounded-xl px-4 py-2 text-sm text-[#b8a9a0] hover:bg-white/5 hover:text-white"
+                className="rounded-xl px-4 py-2 text-xs opacity-70 hover:opacity-100"
               >
                 Cancel
               </button>
@@ -1662,7 +1720,7 @@ export function SanctuaryApp() {
                 onClick={() =>
                   handleConnectAction("block", confirmBlockThreadId)
                 }
-                className="rounded-xl bg-rose-500/85 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-500"
+                className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white"
               >
                 Yes, Block Listener
               </button>
@@ -1673,18 +1731,27 @@ export function SanctuaryApp() {
 
       {/* Reach Out Modal */}
       {reachOutPost && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl border border-[#e8998d]/25 bg-[#1a1421] p-6 shadow-2xl">
-            <h3 className="font-editorial text-2xl font-medium text-[#fbf5ef]">
-              Reach Out Anonymously
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div
+            className="animate-pop-in w-full max-w-lg rounded-[22px] border p-6 shadow-2xl"
+            style={{
+              background: "var(--panel)",
+              color: "var(--ptext)",
+              borderColor: "var(--line)",
+            }}
+          >
+            <h3 className="font-hand text-3xl font-bold">
+              comfort them anonymously
             </h3>
-            <p className="mt-1 text-xs text-[#b8a9a0]">
-              Your identity stays completely hidden. They will only see you as
-              an anonymous listener unless they choose to connect later.
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              Your identity stays hidden unless they choose to connect later.
             </p>
-            <div className="mt-3 rounded-2xl border border-white/10 bg-[#120e16]/80 p-3.5 text-xs italic text-[#d7c9c0]">
-              &ldquo;{reachOutPost.body.slice(0, 180)}
-              {reachOutPost.body.length > 180 ? "..." : ""}&rdquo;
+            <div
+              className="font-hand mt-3 rounded-2xl border bg-black/10 p-3 text-xl italic"
+              style={{ borderColor: "var(--line)" }}
+            >
+              &ldquo;{reachOutPost.body.slice(0, 160)}
+              {reachOutPost.body.length > 160 ? "..." : ""}&rdquo;
             </div>
             <form onSubmit={handleReachOutSubmit} className="mt-4 space-y-3">
               <textarea
@@ -1693,22 +1760,23 @@ export function SanctuaryApp() {
                 value={reachOutText}
                 onChange={(e) => setReachOutText(e.target.value)}
                 placeholder="Let them know they're heard and not alone..."
-                className="w-full rounded-xl border border-white/10 bg-[#120e16] px-3.5 py-2.5 text-sm text-[#fbf5ef] placeholder-[#786862] focus:border-[#e8998d]/60 focus:outline-none"
+                className="w-full rounded-xl border bg-black/15 px-3.5 py-2.5 text-sm focus:outline-none"
+                style={{ borderColor: "var(--line)" }}
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setReachOutPost(null)}
-                  className="rounded-xl px-4 py-2 text-sm text-[#b8a9a0] hover:bg-white/5 hover:text-white"
+                  className="rounded-xl px-4 py-2 text-xs opacity-70 hover:opacity-100"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={reachOutSending}
-                  className="rounded-xl bg-gradient-to-r from-[#d97d70] to-[#e0936d] px-4 py-2 text-sm font-semibold text-[#180f12] hover:brightness-105 disabled:opacity-50"
+                  className="font-hand rounded-xl bg-[#F4F1E8] px-5 py-1.5 text-xl font-bold text-[#141a2c] disabled:opacity-50"
                 >
-                  {reachOutSending ? "Sending..." : "Send Support"}
+                  {reachOutSending ? "sending..." : "send comfort"}
                 </button>
               </div>
             </form>
@@ -1716,7 +1784,7 @@ export function SanctuaryApp() {
         </div>
       )}
 
-      {/* Modals */}
+      {/* Auth, Crisis, Strike & iOS Install Modals */}
       <AuthModal
         open={showAuth}
         onClose={() => setShowAuth(false)}
@@ -1739,29 +1807,36 @@ export function SanctuaryApp() {
       <StrikeModal
         message={strikeMessage}
         onClose={() => setStrikeMessage(null)}
-        onSharePainInstead={() => setTab("write")}
+        onSharePainInstead={() => {
+          setShowJar(false);
+          setSelectedPost(null);
+        }}
       />
 
       {showIosGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-3xl border border-[#e8998d]/25 bg-[#1a1421] p-6 shadow-2xl">
-            <h3 className="font-editorial text-2xl font-medium text-[#fbf5ef]">
-              Add Off My Chest as an App
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div
+            className="animate-pop-in w-full max-w-sm rounded-[22px] border p-6 shadow-2xl"
+            style={{
+              background: "var(--panel)",
+              color: "var(--ptext)",
+              borderColor: "var(--line)",
+            }}
+          >
+            <h3 className="font-hand text-3xl font-bold">
+              add off my chest as an app
             </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[#cbbdb3]">
-              On iPhone or iPad, tap the{" "}
-              <span className="font-semibold text-white">Share</span> button at
-              the bottom of Safari, then choose{" "}
-              <span className="font-semibold text-[#f4b6ac]">
-                Add to Home Screen
-              </span>
-              .
+            <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
+              On iPhone or iPad, tap{" "}
+              <span className="font-semibold">Share</span> in Safari, then
+              choose{" "}
+              <span className="font-semibold">Add to Home Screen</span>.
             </p>
             <button
               onClick={() => setShowIosGuide(false)}
-              className="mt-5 w-full rounded-xl bg-[#d97d70] px-4 py-2 text-sm font-semibold text-[#180f12]"
+              className="font-hand mt-5 w-full rounded-xl bg-[#F4F1E8] px-4 py-2 text-xl font-bold text-[#141a2c]"
             >
-              Got it
+              got it
             </button>
           </div>
         </div>
