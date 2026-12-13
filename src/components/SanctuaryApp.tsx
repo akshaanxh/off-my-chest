@@ -1441,12 +1441,12 @@ export function SanctuaryApp() {
               onClick={() => {
                 setSkyTab("thoughts");
               }}
-              className={`glass-surface font-hand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[17px] font-bold leading-none transition ${
+              className={`font-hand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[17px] font-bold leading-none transition ${
                 skyTab === "thoughts"
                   ? isLight
-                    ? "bg-[#16263a] text-[#F4F1E8]"
-                    : "bg-[#F4F1E8] text-[#141a2c]"
-                  : "opacity-75 hover:opacity-100"
+                    ? "bg-[#16263a] text-[#F4F1E8] shadow-md"
+                    : "bg-[#F4F1E8] text-[#141a2c] shadow-[0_0_18px_-4px_rgba(244,241,232,0.5)]"
+                  : "glass-surface opacity-75 hover:opacity-100"
               }`}
             >
               <span>☁️</span>
@@ -1459,10 +1459,10 @@ export function SanctuaryApp() {
                 setSelectedPost(null);
                 setSkyTab((t) => (t === "positives" ? "thoughts" : "positives"));
               }}
-              className={`glass-surface font-hand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[17px] font-bold leading-none transition ${
+              className={`font-hand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[17px] font-bold leading-none transition ${
                 skyTab === "positives"
                   ? "bg-amber-200 text-[#141a2c] shadow-[0_0_20px_-4px_rgba(252,211,77,0.65)]"
-                  : "opacity-80 hover:opacity-100"
+                  : "glass-surface opacity-80 hover:opacity-100"
               }`}
             >
               <span>✨</span>
@@ -1518,7 +1518,7 @@ export function SanctuaryApp() {
                 onChange={(e) => setDraftText(e.target.value)}
                 placeholder={
                   skyTab === "positives"
-                    ? "write something positive to lift someone up..."
+                    ? "write something kind for someone..."
                     : "let a thought float away..."
                 }
                 className="font-hand min-w-0 flex-1 bg-transparent text-[21px] font-semibold leading-none focus:outline-none sm:text-[24px]"
