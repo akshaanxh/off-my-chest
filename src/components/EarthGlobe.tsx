@@ -19,6 +19,12 @@ export interface GlobePost {
   myThreadId: string | null;
 }
 
+export interface HoverPeekState {
+  post: GlobePost;
+  x: number;
+  y: number;
+}
+
 const TO_RAD = Math.PI / 180;
 const NASA_BASE = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
 
@@ -246,7 +252,7 @@ function ensureEarthProtocol() {
   });
 }
 
-// Generate 8 FBM-noise cloud wisp textures × 3 lighting tints (day, gold, night)
+// Generate 8 rich, billowy FBM-noise cloud wisp textures × 3 lighting tints
 function buildWispTextures() {
   const WISP = 160;
   const wisps: Record<"day" | "gold" | "night", HTMLCanvasElement[]> = {
@@ -256,8 +262,8 @@ function buildWispTextures() {
   };
   const tints: Record<"day" | "gold" | "night", [number, number, number]> = {
     day: [255, 255, 255],
-    gold: [255, 214, 170],
-    night: [148, 166, 200],
+    gold: [255, 218, 178],
+    night: [165, 184, 218],
   };
 
   const N = 64;
@@ -293,7 +299,7 @@ function buildWispTextures() {
       return s;
     };
 
-    const stretch = 0.55 + rnd("st" + v) * 0.3;
+    const stretch = 0.52 + rnd("st" + v) * 0.28;
     const ox = rnd("ox" + v) * 40;
     const oy = rnd("oy" + v) * 40;
     const alpha = new Float32Array(WISP * WISP);
@@ -304,10 +310,13 @@ function buildWispTextures() {
         const nx = (x / WISP - 0.5) * 2;
         const ny = (y / WISP - 0.5) * 2 / stretch;
         const d = Math.hypot(nx, ny);
-        const n = fbm(x / 20 + ox, y / 20 + oy);
-        const a = Math.max(0, Math.min(1, (n * 1.45 - d * 0.9 - 0.02) * 2.8));
-        alpha[y * WISP + x] = Math.pow(a, 1.1);
-        shade[y * WISP + x] = 0.84 + 0.16 * Math.min(1, n * 1.4);
+        const n = fbm(x / 18 + ox, y / 18 + oy);
+        const a = Math.max(
+          0,
+          Math.min(1, (n * 1.55 - d * 0.88 + 0.02) * 3.0)
+        );
+        alpha[y * WISP + x] = Math.pow(a, 1.05);
+        shade[y * WISP + x] = 0.86 + 0.14 * Math.min(1, n * 1.45);
       }
     }
 
@@ -332,49 +341,74 @@ function buildWispTextures() {
   return wisps;
 }
 
-// Clustered weather hubs around major regions so FBM wisps merge into realistic cloud bands
-const WEATHER_HUBS: Array<[number, number]> = [
-  [-74, 40],
-  [-99, 19],
-  [-122, 37],
-  [-46, -23],
-  [-58, -34],
-  [0, 51],
-  [2, 48],
-  [13, 52],
-  [28, 41],
-  [37, 55],
-  [3, 6],
-  [36, -1],
-  [18, -33],
-  [55, 25],
-  [77, 28],
-  [72, 19],
-  [88, 22],
-  [103, 1],
-  [121, 31],
-  [139, 35],
-  [127, 37],
-  [151, -33],
-  [-155, 20],
-  [-30, 38],
+// 65 tight multi-wisp weather systems (× 9 overlapping wisps each = 585 wisps)
+// so clouds merge into soft, cottony, realistic satellite cloud bands like letitfloat.me
+const CLOUD_SYSTEMS: Array<[number, number]> = [
+  [-124, 46],
+  [-105, 36],
+  [-82, 28],
+  [-72, 42],
+  [-52, 48],
+  [-36, 35],
+  [-18, 52],
+  [-4, 44],
+  [8, 50],
+  [22, 46],
+  [36, 56],
+  [58, 52],
+  [82, 48],
+  [108, 36],
+  [124, 32],
+  [140, 36],
+  [158, 42],
+  [-155, 22],
+  [-142, 34],
+  [-98, 18],
+  [-76, 8],
+  [-62, -6],
+  [-46, -22],
+  [-58, -36],
+  [-32, -16],
+  [-12, 12],
+  [4, 6],
+  [20, -4],
+  [36, -12],
+  [26, -30],
+  [48, -18],
+  [62, 16],
+  [76, 22],
+  [88, 20],
+  [98, 8],
+  [110, -4],
+  [126, 14],
+  [142, -18],
+  [152, -34],
+  [172, -40],
+  [-170, -24],
+  [-28, 22],
+  [-44, 28],
+  [14, 34],
+  [44, 28],
 ];
 
-const AMBIENT_WISPS = Array.from({ length: 560 }, (_, i) => {
-  const hub = WEATHER_HUBS[i % WEATHER_HUBS.length];
-  const spreadLon = (rnd("sl" + i) + rnd("sl2" + i) - 1) * 28;
-  const spreadLat = (rnd("sa" + i) + rnd("sa2" + i) - 1) * 18;
-  return {
-    id: "ambient-" + i,
-    lon: hub[0] + spreadLon,
-    lat: Math.max(-68, Math.min(68, hub[1] + spreadLat)),
-    born: Date.now() - Math.floor(rnd("ab" + i) * 86400000),
-    v: Math.floor(rnd("av" + i) * 8),
-    sz: 0.75 + rnd("az" + i) * 0.75,
-    rot: rnd("ar" + i) * Math.PI * 2,
-    sp: 0.8 + rnd("as" + i) * 0.5,
-  };
-});
+const AMBIENT_WISPS = CLOUD_SYSTEMS.flatMap(([hubLon, hubLat], hi) =>
+  Array.from({ length: 9 }, (_, wi) => {
+    const idx = hi * 9 + wi;
+    // Tightly clustered (±4.5° lon, ±2.4° lat) so overlapping FBM textures form real cloud banks
+    const dLon = (rnd("dl" + idx) - 0.5) * 9.5;
+    const dLat = (rnd("da" + idx) - 0.5) * 4.8;
+    return {
+      id: "ambient-" + idx,
+      lon: hubLon + dLon,
+      lat: Math.max(-68, Math.min(68, hubLat + dLat)),
+      born: Date.now() - Math.floor(rnd("ab" + idx) * 86400000),
+      v: Math.floor(rnd("av" + idx) * 8),
+      sz: 0.72 + rnd("az" + idx) * 0.65,
+      rot: rnd("ar" + idx) * Math.PI * 2,
+      sp: 0.8 + rnd("as" + idx) * 0.5,
+    };
+  })
+);
 
 interface EarthGlobeProps {
   posts: GlobePost[];
@@ -382,6 +416,8 @@ interface EarthGlobeProps {
   flyTrigger: number;
   isLight: boolean;
   onSelectPost: (post: GlobePost) => void;
+  onHoverPeek?: (peek: HoverPeekState | null) => void;
+  onCoachAnchor?: (pos: { x: number; y: number } | null) => void;
 }
 
 export function EarthGlobe({
@@ -390,6 +426,8 @@ export function EarthGlobe({
   flyTrigger,
   isLight,
   onSelectPost,
+  onHoverPeek,
+  onCoachAnchor,
 }: EarthGlobeProps) {
   const starsContainerRef = useRef<HTMLDivElement | null>(null);
   const haloCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -404,10 +442,15 @@ export function EarthGlobe({
   isLightRef.current = isLight;
   const onSelectRef = useRef(onSelectPost);
   onSelectRef.current = onSelectPost;
+  const onHoverPeekRef = useRef(onHoverPeek);
+  onHoverPeekRef.current = onHoverPeek;
+  const onCoachAnchorRef = useRef(onCoachAnchor);
+  onCoachAnchorRef.current = onCoachAnchor;
 
   const drawnRealRef = useRef<Array<{ x: number; y: number; post: GlobePost }>>(
     []
   );
+  const hoveredIdRef = useRef<string | null>(null);
 
   // 1. Exact Portfolio Three.js 3D StarBackground (from Akshaanxh-Veer/space-portfolio)
   useEffect(() => {
@@ -429,7 +472,6 @@ export function EarthGlobe({
     renderer.domElement.style.display = "block";
     container.appendChild(renderer.domElement);
 
-    // 4,000 stars uniformly inside a sphere of radius 1.2 (matches maath random.inSphere)
     const count = 4000;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -497,7 +539,7 @@ export function EarthGlobe({
     };
   }, []);
 
-  // 2. MapLibre GL 3D Globe (NASA Blue Marble + Black Marble + FBM Cloud Wisps + Dynamic Halo)
+  // 2. MapLibre GL 3D Globe (NASA Blue/Black Marble + Layered Cloud Banks + Glowy Shimmer)
   useEffect(() => {
     const container = mapContainerRef.current;
     const halo = haloCanvasRef.current;
@@ -589,6 +631,26 @@ export function EarthGlobe({
     window.addEventListener("resize", sizeCanvases);
     map.on("resize", sizeCanvases);
 
+    // Exact perspective silhouette radius of the MapLibre 3D globe
+    function getGlobeScreenGeometry() {
+      const c = map.getCenter();
+      const cp = map.project(c);
+      let maxR = 0;
+      const sign = c.lat >= 0 ? -1 : 1;
+      for (let deg = 70; deg <= 89; deg += 2) {
+        const pt = map.project([c.lng, c.lat + sign * deg]);
+        const dist = Math.hypot(pt.x - cp.x, pt.y - cp.y);
+        if (dist > maxR) maxR = dist;
+      }
+      // Also check east/west limb at equator-like latitudes
+      for (let deg = 70; deg <= 89; deg += 2) {
+        const pt = map.project([c.lng + deg, c.lat]);
+        const dist = Math.hypot(pt.x - cp.x, pt.y - cp.y);
+        if (dist > maxR) maxR = dist;
+      }
+      return { cx: cp.x, cy: cp.y, r: maxR };
+    }
+
     function paintHalo() {
       if (!halo || !hg) return;
       const W = window.innerWidth;
@@ -596,67 +658,54 @@ export function EarthGlobe({
       hg.clearRect(0, 0, W, H);
       if (map.getZoom() > 4.5) return;
 
-      const c = map.getCenter();
-      const cp = map.project(c);
-      const edge = map.project([
-        c.lng,
-        c.lat >= 0 ? c.lat - 89.5 : c.lat + 89.5,
-      ]);
-      const r = Math.hypot(edge.x - cp.x, edge.y - cp.y);
+      const { cx, cy, r } = getGlobeScreenGeometry();
       if (!(r > 20)) return;
 
       const light = isLightRef.current;
       if (light) {
         const sh = hg.createRadialGradient(
-          cp.x,
-          cp.y + r * 1.08,
+          cx,
+          cy + r * 1.08,
           0,
-          cp.x,
-          cp.y + r * 1.08,
+          cx,
+          cy + r * 1.08,
           r * 0.95
         );
         sh.addColorStop(0, "rgba(40,45,60,.22)");
         sh.addColorStop(1, "rgba(40,45,60,0)");
         hg.save();
-        hg.translate(cp.x, cp.y + r * 1.08);
+        hg.translate(cx, cy + r * 1.08);
         hg.scale(1, 0.18);
-        hg.translate(-cp.x, -(cp.y + r * 1.08));
+        hg.translate(-cx, -(cy + r * 1.08));
         hg.fillStyle = sh;
-        hg.fillRect(cp.x - r, cp.y + r * 1.08 - r, r * 2, r * 2);
+        hg.fillRect(cx - r, cy + r * 1.08 - r, r * 2, r * 2);
         hg.restore();
       }
 
-      const g = hg.createRadialGradient(
-        cp.x,
-        cp.y,
-        r * 0.965,
-        cp.x,
-        cp.y,
-        r * 1.16
-      );
+      const g = hg.createRadialGradient(cx, cy, r * 0.96, cx, cy, r * 1.16);
       g.addColorStop(
         0,
-        light ? "rgba(120,170,255,.55)" : "rgba(110,165,255,.75)"
+        light ? "rgba(120,170,255,.55)" : "rgba(110,165,255,.78)"
       );
       g.addColorStop(
         0.18,
-        light ? "rgba(140,185,255,.28)" : "rgba(90,145,255,.35)"
+        light ? "rgba(140,185,255,.28)" : "rgba(90,145,255,.36)"
       );
       g.addColorStop(1, "rgba(80,130,255,0)");
       hg.fillStyle = g;
       hg.beginPath();
-      hg.arc(cp.x, cp.y, r * 1.16, 0, Math.PI * 2);
+      hg.arc(cx, cy, r * 1.16, 0, Math.PI * 2);
       hg.fill();
 
-      const g2 = hg.createRadialGradient(cp.x, cp.y, r, cp.x, cp.y, r * 1.6);
+      const g2 = hg.createRadialGradient(cx, cy, r, cx, cy, r * 1.58);
       g2.addColorStop(
         0,
-        light ? "rgba(150,190,255,.10)" : "rgba(70,120,230,.12)"
+        light ? "rgba(150,190,255,.10)" : "rgba(70,120,230,.14)"
       );
       g2.addColorStop(1, "rgba(70,120,230,0)");
       hg.fillStyle = g2;
       hg.beginPath();
-      hg.arc(cp.x, cp.y, r * 1.6, 0, Math.PI * 2);
+      hg.arc(cx, cy, r * 1.58, 0, Math.PI * 2);
       hg.fill();
     }
 
@@ -664,6 +713,8 @@ export function EarthGlobe({
     const sunTimer = setInterval(() => {
       sun = sunNow();
     }, 60000);
+
+    let shimmer: { id: string; t: number } | null = null;
 
     function paintSky() {
       paintHalo();
@@ -683,8 +734,18 @@ export function EarthGlobe({
       const bounds = globe ? null : map.getBounds();
 
       const k = Math.max(0.16, Math.min(1, (z - 0.2) / 4.2));
-      const base = 48 * k;
+      const base = 46 * k;
       const now2 = Date.now();
+
+      const glowAt = (x: number, y: number, strength: number, scale = 1.65) => {
+        const pr = Math.max(30, base * scale);
+        const grd = mg.createRadialGradient(x, y, 0, x, y, pr);
+        grd.addColorStop(0, `rgba(255,255,255,${0.62 * strength})`);
+        grd.addColorStop(0.42, `rgba(255,248,228,${0.26 * strength})`);
+        grd.addColorStop(1, "rgba(255,255,255,0)");
+        mg.fillStyle = grd;
+        mg.fillRect(x - pr, y - pr, pr * 2, pr * 2);
+      };
 
       const drawWisp = (
         lon: number,
@@ -694,8 +755,7 @@ export function EarthGlobe({
         sz: number,
         rot: number,
         sp: number,
-        isReal: boolean,
-        isSelected: boolean
+        alphaBoost: number
       ) => {
         const lo = lon * TO_RAD;
         const la = lat * TO_RAD;
@@ -720,43 +780,30 @@ export function EarthGlobe({
         const day = smooth(-0.07, 0.0, cz);
         const gold = Math.exp(-Math.pow((cz - 0.01) / 0.05, 2));
 
-        const s = base * sz * (isReal ? 1.7 : 1.25);
-        const a = edge * (isReal ? 1.55 : 0.95);
+        const s = base * sz;
+        const a = edge * alphaBoost;
 
         mg.save();
         mg.translate(p.x, p.y);
         mg.rotate(rot + ((now2 - born) / 1000) * 0.005 * (sp - 1.05));
         if (day > 0.02 && wisps.day[v]) {
-          mg.globalAlpha = Math.min(1, a * 0.62 * day * (1 - gold * 0.5));
+          mg.globalAlpha = Math.min(1, a * 0.44 * day * (1 - gold * 0.5));
           mg.drawImage(wisps.day[v], -s, -s * 0.6, s * 2, s * 1.2);
         }
         if (day < 0.98 && wisps.night[v]) {
-          mg.globalAlpha = Math.min(1, a * 0.38 * (1 - day));
+          mg.globalAlpha = Math.min(1, a * 0.26 * (1 - day));
           mg.drawImage(wisps.night[v], -s, -s * 0.6, s * 2, s * 1.2);
         }
         if (gold > 0.05 && wisps.gold[v]) {
-          mg.globalAlpha = Math.min(1, a * 0.42 * gold);
+          mg.globalAlpha = Math.min(1, a * 0.32 * gold);
           mg.drawImage(wisps.gold[v], -s, -s * 0.6, s * 2, s * 1.2);
         }
         mg.restore();
 
-        if (isReal) {
-          const pr = Math.max(28, base * (isSelected ? 1.85 : 1.25));
-          const strength = isSelected
-            ? 0.85 + 0.15 * Math.sin(now2 / 500)
-            : 0.55 + 0.15 * Math.sin(now2 / 900);
-          const grd = mg.createRadialGradient(p.x, p.y, 0, p.x, p.y, pr);
-          grd.addColorStop(0, `rgba(255,255,255,${0.62 * strength})`);
-          grd.addColorStop(0.45, `rgba(255,250,235,${0.25 * strength})`);
-          grd.addColorStop(1, "rgba(255,255,255,0)");
-          mg.fillStyle = grd;
-          mg.fillRect(p.x - pr, p.y - pr, pr * 2, pr * 2);
-        }
-
         return p;
       };
 
-      // Draw dense clustered satellite cloud cover
+      // 1. Render dense layered cloud bands
       for (const aw of AMBIENT_WISPS) {
         const [lon, lat] = cloudPosFromCoords(
           aw.lon,
@@ -765,34 +812,111 @@ export function EarthGlobe({
           aw.born,
           now2
         );
-        drawWisp(lon, lat, aw.born, aw.v, aw.sz, aw.rot, aw.sp, false, false);
+        drawWisp(lon, lat, aw.born, aw.v, aw.sz, aw.rot, aw.sp, 0.95);
       }
 
-      // Draw real user clouds on top
+      // 2. Render each real post as a lush 3-wisp cloud cluster with luminous glow
       const realDrawn: Array<{ x: number; y: number; post: GlobePost }> = [];
       for (const post of postsRef.current) {
         const [bLon, bLat] = hashToCoords(post.id);
         const born = new Date(post.createdAt).getTime();
         const [lon, lat] = cloudPosFromCoords(bLon, bLat, post.id, born, now2);
-        const v = Math.floor(rnd(post.id + "v") * 8);
-        const sz = 0.85 + rnd(post.id + "z") * 0.45;
-        const rot = rnd(post.id + "r") * Math.PI * 2;
+        const v0 = Math.floor(rnd(post.id + "v") * 8);
+        const sz0 = 1.0 + rnd(post.id + "z") * 0.4;
+        const rot0 = rnd(post.id + "r") * Math.PI * 2;
         const sp = 0.8 + rnd(post.id) * 0.5;
-        const p = drawWisp(
-          lon,
-          lat,
+
+        // Draw 2 satellite sub-wisps slightly offset so the cloud feels organic
+        drawWisp(
+          lon - 1.8,
+          lat + 0.8,
           born,
-          v,
-          sz,
-          rot,
+          (v0 + 2) % 8,
+          sz0 * 0.88,
+          rot0 + 0.6,
           sp,
-          true,
-          post.id === selectedIdRef.current
+          1.25
         );
+        drawWisp(
+          lon + 1.9,
+          lat - 0.7,
+          born,
+          (v0 + 5) % 8,
+          sz0 * 0.85,
+          rot0 - 0.5,
+          sp,
+          1.25
+        );
+
+        const p = drawWisp(lon, lat, born, v0, sz0 * 1.25, rot0, sp, 1.55);
         if (p) {
+          const isSelected = post.id === selectedIdRef.current;
+          const isHovered = post.id === hoveredIdRef.current;
+          if (isSelected || isHovered) {
+            glowAt(p.x, p.y, 0.85 + 0.15 * Math.sin(now2 / 450), 2.0);
+          } else {
+            glowAt(p.x, p.y, 0.38 + 0.12 * Math.sin(now2 / 900), 1.3);
+          }
           realDrawn.push({ x: p.x, y: p.y, post });
         }
       }
+
+      // 3. letitfloat.me periodic "shimmer" pulse inviting the user to tap a cloud
+      if (!selectedIdRef.current && realDrawn.length > 0) {
+        if (!shimmer || now2 - shimmer.t > 3800) {
+          const cands = realDrawn.filter(
+            (d) =>
+              d.x > W * 0.15 &&
+              d.x < W * 0.85 &&
+              d.y > H * 0.18 &&
+              d.y < H * 0.74
+          );
+          if (cands.length) {
+            const pick = cands[Math.floor(Math.random() * cands.length)];
+            shimmer = { id: pick.post.id, t: now2 };
+          }
+        }
+        if (shimmer) {
+          const kPulse = (now2 - shimmer.t) / 1800;
+          const target = realDrawn.find((d) => d.post.id === shimmer?.id);
+          if (kPulse < 1 && target) {
+            glowAt(target.x, target.y, Math.sin(kPulse * Math.PI) * 1.05, 2.2);
+          }
+        }
+      }
+
+      // 4. Coach anchor: pick the visible cloud closest to center
+      if (onCoachAnchorRef.current) {
+        if (!selectedIdRef.current && realDrawn.length > 0) {
+          let bestAnchor: { x: number; y: number; d: number } | null = null;
+          for (const item of realDrawn) {
+            const d = Math.hypot(item.x - W / 2, item.y - H * 0.45);
+            if (
+              item.x > W * 0.15 &&
+              item.x < W * 0.85 &&
+              item.y > H * 0.2 &&
+              item.y < H * 0.72 &&
+              (!bestAnchor || d < bestAnchor.d)
+            ) {
+              bestAnchor = { x: item.x, y: item.y, d };
+            }
+          }
+          onCoachAnchorRef.current(
+            bestAnchor ? { x: bestAnchor.x, y: bestAnchor.y } : null
+          );
+        } else {
+          onCoachAnchorRef.current(null);
+        }
+      }
+
+      // 5. Update hover peek position if hovering
+      if (hoveredIdRef.current && onHoverPeekRef.current && !selectedIdRef.current) {
+        const match = realDrawn.find((d) => d.post.id === hoveredIdRef.current);
+        if (match) {
+          onHoverPeekRef.current({ post: match.post, x: match.x, y: match.y });
+        }
+      }
+
       drawnRealRef.current = realDrawn;
       mg.globalAlpha = 1;
     }
@@ -800,21 +924,50 @@ export function EarthGlobe({
     map.on("render", paintSky);
 
     map.on("mousemove", (e) => {
-      const hit = drawnRealRef.current.some(
-        (d) => Math.hypot(d.x - e.point.x, d.y - e.point.y) < 42
-      );
-      map.getCanvas().style.cursor = hit ? "pointer" : "grab";
+      if (selectedIdRef.current) {
+        hoveredIdRef.current = null;
+        onHoverPeekRef.current?.(null);
+        return;
+      }
+      let best: { d: number; item: { x: number; y: number; post: GlobePost } } | null =
+        null;
+      for (const item of drawnRealRef.current) {
+        const d = Math.hypot(item.x - e.point.x, item.y - e.point.y);
+        if (d < 46 && (!best || d < best.d)) {
+          best = { d, item };
+        }
+      }
+      if (best) {
+        hoveredIdRef.current = best.item.post.id;
+        map.getCanvas().style.cursor = "pointer";
+        onHoverPeekRef.current?.({
+          post: best.item.post,
+          x: best.item.x,
+          y: best.item.y,
+        });
+      } else {
+        hoveredIdRef.current = null;
+        map.getCanvas().style.cursor = "grab";
+        onHoverPeekRef.current?.(null);
+      }
+    });
+
+    map.getContainer().addEventListener("mouseleave", () => {
+      hoveredIdRef.current = null;
+      onHoverPeekRef.current?.(null);
     });
 
     map.on("click", (e) => {
       let best: { d: number; post: GlobePost } | null = null;
       for (const item of drawnRealRef.current) {
         const d = Math.hypot(item.x - e.point.x, item.y - e.point.y);
-        if (d < 46 && (!best || d < best.d)) {
+        if (d < 48 && (!best || d < best.d)) {
           best = { d, post: item.post };
         }
       }
       if (best) {
+        hoveredIdRef.current = null;
+        onHoverPeekRef.current?.(null);
         const [bLon, bLat] = hashToCoords(best.post.id);
         const born = new Date(best.post.createdAt).getTime();
         const [lon, lat] = cloudPosFromCoords(bLon, bLat, best.post.id, born);
@@ -839,6 +992,7 @@ export function EarthGlobe({
         !document.hidden &&
         map.isStyleLoaded() &&
         !selectedIdRef.current &&
+        !hoveredIdRef.current &&
         !map.isMoving() &&
         !map.dragPan.isActive()
       ) {

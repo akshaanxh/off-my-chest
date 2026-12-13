@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthModal, UserProfile } from "./AuthModal";
 import { CrisisModal } from "./CrisisModal";
-import { EarthGlobe, GlobePost } from "./EarthGlobe";
+import { EarthGlobe, GlobePost, HoverPeekState } from "./EarthGlobe";
 import { BlockedScreen, StrikeModal } from "./StrikeModal";
 import { ambientAudio } from "@/lib/ambientAudio";
 
@@ -169,6 +169,10 @@ export function SanctuaryApp() {
   const [flyTrigger, setFlyTrigger] = useState(0);
   const [diceSpin, setDiceSpin] = useState(false);
   const [showCoach, setShowCoach] = useState(true);
+  const [coachAnchor, setCoachAnchor] = useState<{ x: number; y: number } | null>(
+    null
+  );
+  const [hoverPeek, setHoverPeek] = useState<HoverPeekState | null>(null);
   const [burstPostId, setBurstPostId] = useState<string | null>(null);
 
   // Bottom Dock Composer state
@@ -784,6 +788,8 @@ export function SanctuaryApp() {
         flyTrigger={flyTrigger}
         isLight={isLight}
         onSelectPost={handleSelectCloud}
+        onHoverPeek={setHoverPeek}
+        onCoachAnchor={setCoachAnchor}
       />
 
       {/* Top HUD */}
@@ -956,15 +962,47 @@ export function SanctuaryApp() {
         </div>
       </header>
 
-      {/* First-Visit Coach Bubble */}
-      {showCoach && posts.length > 0 && !selectedPost && (
-        <div className="pointer-events-none fixed inset-x-0 top-[34%] z-[4] flex justify-center">
+      {/* Desktop Hover Peek Bubble (.peek) */}
+      {hoverPeek && !selectedPost && (
+        <div
+          className="pointer-events-none fixed z-[4] min-w-[170px] max-w-[270px] -translate-x-1/2 rounded-[16px] bg-white/95 px-3.5 py-2.5 text-[#1F2A33] shadow-[0_14px_34px_-12px_rgba(0,0,0,0.6)] transition-opacity duration-150"
+          style={{
+            left: Math.max(
+              145,
+              Math.min(
+                (typeof window !== "undefined" ? window.innerWidth : 1200) - 145,
+                hoverPeek.x
+              )
+            ),
+            top:
+              hoverPeek.y < 140 ? hoverPeek.y + 24 : Math.max(76, hoverPeek.y - 108),
+          }}
+        >
+          <div className="text-[11px] text-[#6E7F8A]">
+            ☁️ {hoverPeek.post.isMine ? "your cloud" : `someone feeling ${hoverPeek.post.mood}`} ·{" "}
+            {timeAgo(hoverPeek.post.createdAt)}
+          </div>
+          <div className="font-hand mt-0.5 line-clamp-2 text-[21px] font-semibold leading-[1.15] text-[#1F2A33]">
+            {hoverPeek.post.body}
+          </div>
+          <div className="mt-1 text-[11px] text-[#6E7F8A]">
+            click to read &amp; comfort
+          </div>
+        </div>
+      )}
+
+      {/* First-Visit Coach Bubble anchored over glowing cloud */}
+      {showCoach && posts.length > 0 && !selectedPost && coachAnchor && (
+        <div
+          className="pointer-events-none fixed z-[4] -translate-x-1/2 -translate-y-[calc(100%+22px)]"
+          style={{ left: coachAnchor.x, top: coachAnchor.y }}
+        >
           <button
             onClick={() => handleSelectCloud(posts[0])}
-            className="animate-coach-bob pointer-events-auto relative rounded-[14px] bg-[#F4F1E8] px-4 py-2 font-hand text-[20px] font-bold leading-none text-[#141a2c] shadow-xl"
+            className="animate-coach-bob pointer-events-auto relative whitespace-nowrap rounded-[14px] bg-[#F4F1E8] px-4 py-2 font-hand text-[20px] font-bold leading-none text-[#141a2c] shadow-[0_10px_30px_-10px_rgba(0,0,0,0.7),0_0_24px_-6px_rgba(244,241,232,0.6)]"
           >
             tap a cloud to read it ☁️
-            <span className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 bg-[#F4F1E8]" />
+            <span className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 rounded-[2px] bg-[#F4F1E8]" />
           </button>
         </div>
       )}
