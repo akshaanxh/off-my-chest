@@ -76,6 +76,7 @@ async function initPostgresSchema(pool: Pool) {
       body TEXT NOT NULL,
       mood TEXT NOT NULL DEFAULT 'heavy',
       tags TEXT NOT NULL DEFAULT '[]',
+      kind TEXT NOT NULL DEFAULT 'vent',
       city TEXT NOT NULL DEFAULT '',
       country TEXT NOT NULL DEFAULT '',
       lat DOUBLE PRECISION,
@@ -86,6 +87,7 @@ async function initPostgresSchema(pool: Pool) {
       created_at TEXT NOT NULL
     );
 
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'vent';
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT '';
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT '';
     ALTER TABLE posts ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
@@ -167,6 +169,7 @@ function initSqliteSchema(db: DatabaseSync) {
       body TEXT NOT NULL,
       mood TEXT NOT NULL DEFAULT 'heavy',
       tags TEXT NOT NULL DEFAULT '[]',
+      kind TEXT NOT NULL DEFAULT 'vent',
       city TEXT NOT NULL DEFAULT '',
       country TEXT NOT NULL DEFAULT '',
       lat REAL,
@@ -240,6 +243,9 @@ function initSqliteSchema(db: DatabaseSync) {
       db.prepare("PRAGMA table_info(posts)").all() as Array<{ name: string }>
     ).map((c) => c.name)
   );
+  if (!postCols.has("kind")) {
+    db.exec("ALTER TABLE posts ADD COLUMN kind TEXT NOT NULL DEFAULT 'vent';");
+  }
   if (!postCols.has("city")) {
     db.exec("ALTER TABLE posts ADD COLUMN city TEXT NOT NULL DEFAULT '';");
   }

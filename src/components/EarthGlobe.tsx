@@ -11,6 +11,7 @@ export interface GlobePost {
   body: string;
   mood: string;
   tags: string[];
+  kind?: "vent" | "positive";
   city?: string;
   country?: string;
   lat?: number | null;
@@ -1165,16 +1166,18 @@ export function EarthGlobe({
         if (p) {
           const isSelected = post.id === selectedIdRef.current;
           const isHovered = post.id === hoveredIdRef.current;
-          const needsHelp = post.allowReplies && post.replyCount === 0;
+          const isPositive = post.kind === "positive";
+          const needsHelp = !isPositive && post.allowReplies && post.replyCount === 0;
           if (isSelected || isHovered) {
             glowAt(p.x, p.y, 0.85 + 0.15 * Math.sin(now2 / 400), 0.72, true);
           } else {
             glowAt(
               p.x,
               p.y,
-              (needsHelp ? 0.65 : 0.48) + 0.14 * Math.sin(now2 / 750 + born),
-              needsHelp ? 0.54 : 0.44,
-              needsHelp
+              (isPositive ? 0.72 : needsHelp ? 0.65 : 0.48) +
+                0.14 * Math.sin(now2 / 750 + born),
+              isPositive ? 0.58 : needsHelp ? 0.54 : 0.44,
+              isPositive || needsHelp
             );
           }
           realDrawn.push({ x: p.x, y: p.y, post });

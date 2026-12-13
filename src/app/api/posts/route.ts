@@ -84,6 +84,7 @@ export async function GET(req: Request) {
     body: string;
     mood: string;
     tags: string;
+    kind: string;
     city: string;
     country: string;
     lat: number | null;
@@ -94,7 +95,7 @@ export async function GET(req: Request) {
     reply_count: number | string;
   }>(
     `SELECT p.id, p.author_id, p.title, p.body, p.mood, p.tags,
-            p.city, p.country, p.lat, p.lon, p.allow_replies,
+            p.kind, p.city, p.country, p.lat, p.lon, p.allow_replies,
             p.empathy_count, p.created_at,
             (SELECT COUNT(*) FROM threads t WHERE t.post_id = p.id AND t.status != 'blocked') as reply_count
      FROM posts p
@@ -133,6 +134,7 @@ export async function GET(req: Request) {
         body: row.body,
         mood: row.mood,
         tags: parsedTags,
+        kind: row.kind === "positive" ? "positive" : "vent",
         city: row.city || "",
         country: row.country || "",
         lat: typeof row.lat === "number" ? row.lat : null,
@@ -176,6 +178,7 @@ export async function POST(req: Request) {
     body?: string;
     mood?: string;
     tags?: string[];
+    kind?: string;
     allowReplies?: boolean;
   };
   try {
@@ -184,13 +187,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
+  const kind = body.kind === "positive" ? "positive" : "vent";
   const title = (body.title ?? "").trim().slice(0, 120);
   const content = (body.body ?? "").trim();
-  const mood = (body.mood ?? "heavy").trim().slice(0, 32);
+  const mood = (
+    body.mood ?? (kind === "positive" ? "hopeful" : "heavy")
+  )
+    .trim()
+    .slice(0, 32);
   const tags = Array.isArray(body.tags)
     ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 3)
     : [];
-  const allowReplies = body.allowReplies !== false;
+  const allowReplies = kind === "positive" ? false : body.allowReplies !== false;
 
   if (content.length < 10) {
     return NextResponse.json(
@@ -237,8 +245,8 @@ export async function POST(req: Request) {
   const geo = extractGeoLocation(req.headers);
 
   await execute(
-    `INSERT INTO posts (id, author_id, title, body, mood, tags, city, country, lat, lon, allow_replies, empathy_count, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'active', ?)`,
+    `INSERT INTO posts (id, author_id, title, body, mood, tags, kind, city, country, lat, lon, allow_replies, empathy_count, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'active', ?)`,
     [
       id,
       user.id,
@@ -246,6 +254,7 @@ export async function POST(req: Request) {
       content,
       mood,
       JSON.stringify(tags),
+      kind,
       geo.city,
       geo.country,
       geo.lat,
@@ -263,6 +272,7 @@ export async function POST(req: Request) {
         body: content,
         mood,
         tags,
+        kind,
         city: geo.city,
         country: geo.country,
         lat: geo.lat,

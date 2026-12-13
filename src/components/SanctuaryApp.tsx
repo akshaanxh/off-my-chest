@@ -175,6 +175,8 @@ export function SanctuaryApp() {
   const [selectedPost, setSelectedPost] = useState<GlobePost | null>(null);
   const [flyTrigger, setFlyTrigger] = useState(0);
   const [diceSpin, setDiceSpin] = useState(false);
+  const [positiveSpin, setPositiveSpin] = useState(false);
+  const [skyTab, setSkyTab] = useState<"thoughts" | "positives">("thoughts");
   const [showCoach, setShowCoach] = useState(true);
   const [coachAnchor, setCoachAnchor] = useState<{ x: number; y: number } | null>(
     null
@@ -495,6 +497,7 @@ export function SanctuaryApp() {
 
   function handleSelectCloud(post: GlobePost) {
     dismissCoach();
+    setSkyTab("thoughts");
     setSelectedPost(post);
   }
 
@@ -504,12 +507,38 @@ export function SanctuaryApp() {
       return;
     }
     dismissCoach();
+    setSkyTab("thoughts");
     setDiceSpin(true);
     setTimeout(() => setDiceSpin(false), 600);
+    const ventPool = posts.filter((p) => p.kind !== "positive");
+    const basePool = ventPool.length > 0 ? ventPool : posts;
     const pool =
-      posts.length > 1 && selectedPost
-        ? posts.filter((p) => p.id !== selectedPost.id)
-        : posts;
+      basePool.length > 1 && selectedPost
+        ? basePool.filter((p) => p.id !== selectedPost.id)
+        : basePool;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    setSelectedPost(pick);
+    setFlyTrigger((c) => c + 1);
+  }
+
+  function handleRandomPositive() {
+    const positives = posts.filter((p) => p.kind === "positive");
+    if (positives.length === 0) {
+      setSelectedPost(null);
+      setShowComposerOptions(false);
+      setSkyTab("positives");
+      showToast("No positive notes yet—leave the first warm note below ✨");
+      return;
+    }
+    dismissCoach();
+    setSkyTab("thoughts");
+    setShowComposerOptions(false);
+    setPositiveSpin(true);
+    setTimeout(() => setPositiveSpin(false), 600);
+    const pool =
+      positives.length > 1 && selectedPost
+        ? positives.filter((p) => p.id !== selectedPost.id)
+        : positives;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     setSelectedPost(pick);
     setFlyTrigger((c) => c + 1);
@@ -521,8 +550,13 @@ export function SanctuaryApp() {
       setShowAuth(true);
       return;
     }
+    const isPositive = skyTab === "positives";
     if (draftText.trim().length < 10) {
-      showToast("Write at least 10 characters to release a cloud.");
+      showToast(
+        isPositive
+          ? "Write at least 10 characters to leave a positive note."
+          : "Write at least 10 characters to release a cloud."
+      );
       return;
     }
     setPostSubmitting(true);
@@ -533,9 +567,10 @@ export function SanctuaryApp() {
         body: JSON.stringify({
           title: "",
           body: draftText,
-          mood: draftMood,
-          tags: draftTags,
-          allowReplies,
+          kind: isPositive ? "positive" : "vent",
+          mood: isPositive ? "hopeful" : draftMood,
+          tags: isPositive ? [] : draftTags,
+          allowReplies: isPositive ? false : allowReplies,
         }),
       });
       const data = await res.json();
@@ -556,9 +591,13 @@ export function SanctuaryApp() {
       setAllowReplies(true);
       setShowComposerOptions(false);
       setPosts((prev) => [data.post, ...prev]);
-      setSelectedPost(data.post);
-      setFlyTrigger((c) => c + 1);
-      showToast("Released into the sky. You are not alone.");
+      if (isPositive) {
+        showToast("Shared a positive light into the sky ✨");
+      } else {
+        setSelectedPost(data.post);
+        setFlyTrigger((c) => c + 1);
+        showToast("Released into the sky. You are not alone.");
+      }
       if (data.crisisNudge) {
         setCrisisFromNudge(true);
         setShowCrisis(true);
@@ -779,8 +818,9 @@ export function SanctuaryApp() {
   const blockedThreads = threads.filter((t) => t.status === "blocked");
   const myPosts = posts.filter((p) => p.isMine);
   const feltPosts = posts.filter((p) => p.hasReacted);
+  const positivePosts = posts.filter((p) => p.kind === "positive");
   const waitingCount = posts.filter(
-    (p) => p.allowReplies && p.replyCount === 0
+    (p) => p.kind !== "positive" && p.allowReplies && p.replyCount === 0
   ).length;
 
   function renderMessageBody(text: string) {
@@ -1007,8 +1047,12 @@ export function SanctuaryApp() {
           }}
         >
           <div className="text-[11px] text-[#6E7F8A]">
-            ☁️ {hoverPeek.post.isMine ? "your cloud" : `someone feeling ${hoverPeek.post.mood}`} ·{" "}
-            {timeAgo(hoverPeek.post.createdAt)}
+            {hoverPeek.post.kind === "positive"
+              ? "✨ positive note"
+              : hoverPeek.post.isMine
+              ? "☁️ your cloud"
+              : `☁️ someone feeling ${hoverPeek.post.mood}`}{" "}
+            · {timeAgo(hoverPeek.post.createdAt)}
           </div>
           {formatLocation(hoverPeek.post) && (
             <div className="mt-0.5 text-[11px] font-medium text-[#526470]">
@@ -1041,10 +1085,14 @@ export function SanctuaryApp() {
       )}
 
       {/* Floating Cloud Reading Card (.read) */}
-      {selectedPost && (
-        <div className="fixed inset-x-0 bottom-[126px] z-[5] flex justify-center px-3">
+      {selectedPost && skyTab === "thoughts" && (
+        <div className="fixed inset-x-0 bottom-[144px] z-[5] flex justify-center px-3 sm:bottom-[156px]">
           <div
-            className="animate-pop-in relative w-full max-w-[440px] rounded-[26px] border px-6 pt-5 pb-4 shadow-2xl backdrop-blur-md"
+            className={`animate-pop-in relative w-full max-w-[440px] rounded-[26px] border px-6 pt-5 pb-4 shadow-2xl backdrop-blur-md ${
+              selectedPost.kind === "positive"
+                ? "ring-1 ring-amber-300/35"
+                : ""
+            }`}
             style={{
               background: "var(--panel)",
               color: "var(--ptext)",
@@ -1059,8 +1107,10 @@ export function SanctuaryApp() {
             </button>
 
             <div className="pr-6 text-[13px]" style={{ color: "var(--muted)" }}>
-              ☁️ someone feeling {selectedPost.mood} ·{" "}
-              {timeAgo(selectedPost.createdAt)}
+              {selectedPost.kind === "positive"
+                ? "✨ positive note"
+                : `☁️ someone feeling ${selectedPost.mood}`}{" "}
+              · {timeAgo(selectedPost.createdAt)}
             </div>
             {formatLocation(selectedPost) && (
               <div
@@ -1151,7 +1201,13 @@ export function SanctuaryApp() {
 
                 {selectedPost.isMine ? (
                   <span className="text-[11px]" style={{ color: "var(--muted)" }}>
-                    {selectedPost.replyCount} listening
+                    {selectedPost.kind === "positive"
+                      ? "uplifting note ✨"
+                      : `${selectedPost.replyCount} listening`}
+                  </span>
+                ) : selectedPost.kind === "positive" ? (
+                  <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                    for anyone who needs this ✨
                   </span>
                 ) : !selectedPost.allowReplies ? (
                   <span className="text-[11px]" style={{ color: "var(--muted)" }}>
@@ -1185,9 +1241,124 @@ export function SanctuaryApp() {
         </div>
       )}
 
+      {/* Positive Notes Tab Feed */}
+      {skyTab === "positives" && (
+        <div className="fixed inset-x-0 bottom-[144px] z-[5] flex justify-center px-3 sm:bottom-[156px]">
+          <div
+            className="animate-pop-in flex max-h-[52vh] w-full max-w-[620px] flex-col rounded-[24px] border p-4 shadow-2xl backdrop-blur-md sm:p-5"
+            style={{
+              background: "var(--panel)",
+              color: "var(--ptext)",
+              borderColor: "var(--line)",
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed pb-3" style={{ borderColor: "var(--line)" }}>
+              <div>
+                <h2 className="font-hand text-[26px] font-bold leading-none">
+                  ✨ positive notes
+                </h2>
+                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                  warm words written by kind people for anyone who needs light today
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRandomPositive}
+                  className={`font-hand inline-flex items-center gap-1 rounded-full px-3 py-1 text-[17px] font-bold transition ${
+                    isLight
+                      ? "bg-amber-600/15 text-amber-800 ring-1 ring-amber-600/35 hover:bg-amber-600/25"
+                      : "bg-amber-300/20 text-amber-200 ring-1 ring-amber-300/40 hover:bg-amber-300/30"
+                  }`}
+                >
+                  <span>✨</span>
+                  <span>random positive</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSkyTab("thoughts")}
+                  aria-label="Back to thoughts sky"
+                  className="rounded-lg px-2 py-0.5 text-lg opacity-60 hover:opacity-100"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
+              {positivePosts.length === 0 ? (
+                <div className="py-10 text-center text-sm" style={{ color: "var(--muted)" }}>
+                  No positive notes yet — write something warm in the bar below for someone to find ✨
+                </div>
+              ) : (
+                positivePosts.map((p) => {
+                  const loc = formatLocation(p);
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-2xl border bg-amber-300/5 p-3.5"
+                      style={{ borderColor: "var(--line)" }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: "var(--muted)" }}>
+                        <span>
+                          ✨ positive note
+                          {loc ? ` · 📍 from ${loc}` : ""} · {timeAgo(p.createdAt)}
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSkyTab("thoughts");
+                              setSelectedPost(p);
+                              setFlyTrigger((c) => c + 1);
+                            }}
+                            className="hover:opacity-100"
+                          >
+                            find on globe
+                          </button>
+                          {p.isMine && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePost(p.id)}
+                              className="text-rose-400 hover:underline"
+                            >
+                              delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="font-hand mt-1.5 whitespace-pre-wrap text-[24px] font-semibold leading-[1.18]">
+                        {p.body}
+                      </p>
+                      <div className="mt-2 flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleEmpathy(p.id)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-hand text-[16px] font-bold transition ${
+                            p.hasReacted
+                              ? "heart-active bg-[#e8486f]/15 text-[#d8325c]"
+                              : "bg-black/10 opacity-80 hover:opacity-100"
+                          }`}
+                        >
+                          <span>♥</span>
+                          <span>felt this</span>
+                          {p.empathyCount > 0 && (
+                            <span className="font-ui text-[11px]">{p.empathyCount}</span>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Optional Composer Mood/Tag Drawer above Bottom Dock */}
-      {showComposerOptions && (
-        <div className="fixed inset-x-0 bottom-[114px] z-[5] flex justify-center px-3">
+      {showComposerOptions && skyTab === "thoughts" && (
+        <div className="fixed inset-x-0 bottom-[144px] z-[5] flex justify-center px-3 sm:bottom-[156px]">
           <div
             className="animate-pop-in w-full max-w-[540px] rounded-[20px] border p-4 shadow-2xl backdrop-blur-md"
             style={{
@@ -1261,97 +1432,180 @@ export function SanctuaryApp() {
       )}
 
       {/* Bottom Dock (.dock) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-7 z-[4] flex justify-center px-3 sm:bottom-9">
-        <div className="pointer-events-auto flex w-full max-w-[620px] items-start gap-2.5">
-          <form
-            onSubmit={handleReleaseThought}
-            className="glass-surface flex flex-1 items-center gap-2 rounded-[18px] py-2 pr-2 pl-4 sm:pl-5"
-          >
+      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[4] flex justify-center px-3 sm:bottom-7">
+        <div className="pointer-events-auto flex w-full max-w-[660px] flex-col gap-2">
+          {/* Writer / Sky Mode Tabs */}
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowComposerOptions((v) => !v)}
-              title="Choose category, mood & privacy"
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                draftTags.length > 0 || showComposerOptions
+              onClick={() => {
+                setSkyTab("thoughts");
+              }}
+              className={`glass-surface font-hand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[17px] font-bold leading-none transition ${
+                skyTab === "thoughts"
                   ? isLight
-                    ? "bg-teal-600/15 text-teal-800 ring-1 ring-teal-600/35"
-                    : "bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/40"
-                  : isLight
-                  ? "bg-black/10 opacity-75 hover:opacity-100"
-                  : "bg-white/10 opacity-75 hover:opacity-100"
+                    ? "bg-[#16263a] text-[#F4F1E8]"
+                    : "bg-[#F4F1E8] text-[#141a2c]"
+                  : "opacity-75 hover:opacity-100"
               }`}
             >
               <span>☁️</span>
-              <span>
-                {draftTags.length > 0
-                  ? draftTags.length === 1
-                    ? draftTags[0]
-                    : `${draftTags[0]} +${draftTags.length - 1}`
-                  : "category"}
-              </span>
+              <span>write a thought</span>
             </button>
-            <input
-              type="text"
-              maxLength={4000}
-              value={draftText}
-              onChange={(e) => setDraftText(e.target.value)}
-              placeholder="let a thought float away..."
-              className="font-hand min-w-0 flex-1 bg-transparent text-[22px] font-semibold leading-none focus:outline-none sm:text-[24px]"
-            />
-            <span className="hidden text-[11px] tabular-nums opacity-45 sm:inline">
-              {4000 - draftText.length}
-            </span>
-            <button
-              type="submit"
-              disabled={postSubmitting}
-              className={`font-hand group inline-flex shrink-0 items-center gap-1.5 rounded-[12px] px-3.5 py-2 text-[20px] font-bold leading-none transition hover:brightness-105 disabled:opacity-50 ${
-                isLight
-                  ? "bg-[#16263a] text-[#F4F1E8]"
-                  : "bg-[#F4F1E8] text-[#141a2c] shadow-[0_0_22px_-4px_rgba(244,241,232,0.55)]"
-              }`}
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-              >
-                <path d="M7 17L17 7M7 7h10v10" />
-              </svg>
-              <span>{postSubmitting ? "..." : "release"}</span>
-            </button>
-          </form>
-
-          <div className="flex flex-col items-center">
             <button
               type="button"
-              onClick={handleRandomCloud}
-              title="Fly to a random cloud"
-              className={`glass-surface flex h-[54px] w-[54px] items-center justify-center rounded-[18px] transition hover:scale-105 ${
-                diceSpin ? "dice-spin" : ""
+              onClick={() => {
+                setShowComposerOptions(false);
+                setSelectedPost(null);
+                setSkyTab((t) => (t === "positives" ? "thoughts" : "positives"));
+              }}
+              className={`glass-surface font-hand inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[17px] font-bold leading-none transition ${
+                skyTab === "positives"
+                  ? "bg-amber-200 text-[#141a2c] shadow-[0_0_20px_-4px_rgba(252,211,77,0.65)]"
+                  : "opacity-80 hover:opacity-100"
               }`}
             >
-              <svg
-                width="26"
-                height="26"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5" />
-              </svg>
+              <span>✨</span>
+              <span>positives</span>
+              {positivePosts.length > 0 && (
+                <span className="font-ui rounded-full bg-black/15 px-1.5 py-0.5 text-[10px] font-semibold">
+                  {positivePosts.length}
+                </span>
+              )}
             </button>
-            <span className="font-hand mt-1 text-[15px] font-bold leading-none opacity-85">
-              random cloud
-            </span>
+          </div>
+
+          <div className="flex w-full items-start gap-2">
+            <form
+              onSubmit={handleReleaseThought}
+              className={`glass-surface flex flex-1 items-center gap-2 rounded-[18px] py-2 pr-2 pl-3 sm:pl-4 ${
+                skyTab === "positives" ? "ring-1 ring-amber-300/40" : ""
+              }`}
+            >
+              {skyTab === "thoughts" ? (
+                <button
+                  type="button"
+                  onClick={() => setShowComposerOptions((v) => !v)}
+                  title="Choose category, mood & privacy"
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 sm:px-2.5 py-1 text-[11px] font-medium transition ${
+                    draftTags.length > 0 || showComposerOptions
+                      ? isLight
+                        ? "bg-teal-600/15 text-teal-800 ring-1 ring-teal-600/35"
+                        : "bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/40"
+                      : isLight
+                      ? "bg-black/10 opacity-75 hover:opacity-100"
+                      : "bg-white/10 opacity-75 hover:opacity-100"
+                  }`}
+                >
+                  <span>☁️</span>
+                  <span className={draftTags.length === 0 ? "hidden sm:inline" : ""}>
+                    {draftTags.length > 0
+                      ? draftTags.length === 1
+                        ? draftTags[0]
+                        : `${draftTags[0]} +${draftTags.length - 1}`
+                      : "category"}
+                  </span>
+                </button>
+              ) : (
+                <span className="shrink-0 pl-1 text-sm" title="Positive note">
+                  ✨
+                </span>
+              )}
+              <input
+                type="text"
+                maxLength={4000}
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+                placeholder={
+                  skyTab === "positives"
+                    ? "write something positive to lift someone up..."
+                    : "let a thought float away..."
+                }
+                className="font-hand min-w-0 flex-1 bg-transparent text-[21px] font-semibold leading-none focus:outline-none sm:text-[24px]"
+              />
+              <span className="hidden text-[11px] tabular-nums opacity-45 sm:inline">
+                {4000 - draftText.length}
+              </span>
+              <button
+                type="submit"
+                disabled={postSubmitting}
+                className={`font-hand group inline-flex shrink-0 items-center gap-1.5 rounded-[12px] px-3 py-2 text-[19px] font-bold leading-none transition hover:brightness-105 disabled:opacity-50 sm:px-3.5 sm:text-[20px] ${
+                  skyTab === "positives"
+                    ? "bg-amber-200 text-[#141a2c] shadow-[0_0_20px_-4px_rgba(252,211,77,0.55)]"
+                    : isLight
+                    ? "bg-[#16263a] text-[#F4F1E8]"
+                    : "bg-[#F4F1E8] text-[#141a2c] shadow-[0_0_22px_-4px_rgba(244,241,232,0.55)]"
+                }`}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                >
+                  <path d="M7 17L17 7M7 7h10v10" />
+                </svg>
+                <span>
+                  {postSubmitting
+                    ? "..."
+                    : skyTab === "positives"
+                    ? "share"
+                    : "release"}
+                </span>
+              </button>
+            </form>
+
+            <div className="flex flex-col items-center">
+              <button
+                type="button"
+                onClick={handleRandomCloud}
+                title="Fly to a random cloud"
+                className={`glass-surface flex h-[48px] w-[48px] items-center justify-center rounded-[16px] transition hover:scale-105 sm:h-[54px] sm:w-[54px] sm:rounded-[18px] ${
+                  diceSpin ? "dice-spin" : ""
+                }`}
+              >
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8L19 13M17.8 6.2L19 5M3 21l9-9M12.2 6.2L11 5" />
+                </svg>
+              </button>
+              <span className="font-hand mt-1 text-[13px] font-bold leading-none opacity-85 sm:text-[15px]">
+                random cloud
+              </span>
+            </div>
+
+            <div className="flex flex-col items-center">
+              <button
+                type="button"
+                onClick={handleRandomPositive}
+                title="Look at a random positive note"
+                className={`glass-surface flex h-[48px] w-[48px] items-center justify-center rounded-[16px] ring-1 ring-amber-300/30 transition hover:scale-105 sm:h-[54px] sm:w-[54px] sm:rounded-[18px] ${
+                  positiveSpin ? "dice-spin" : ""
+                }`}
+              >
+                <span className="text-xl">✨</span>
+              </button>
+              <span
+                className={`font-hand mt-1 text-[13px] font-bold leading-none sm:text-[15px] ${
+                  isLight ? "text-amber-700" : "text-amber-200/90"
+                }`}
+              >
+                random positive
+              </span>
+            </div>
           </div>
         </div>
       </div>
