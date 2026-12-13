@@ -160,8 +160,9 @@ function ensureEarthProtocol() {
       .split("/")
       .map(Number);
 
-    const [day] = await Promise.all([
+    const [day, night] = await Promise.all([
       nasaTile("BlueMarble_NextGeneration", "jpeg", z, x, y),
+      nasaTile("VIIRS_Black_Marble", "png", z, x, y),
     ]);
 
     const S = 256;
@@ -171,12 +172,16 @@ function ensureEarthProtocol() {
 
     g.drawImage(day, 0, 0, S, S);
     const D = g.getImageData(0, 0, S, S);
+    g.drawImage(night, 0, 0, S, S);
+    const N = g.getImageData(0, 0, S, S);
 
     const out = g.createImageData(S, S);
     const o = out.data;
     const dd = D.data;
+    const nn = N.data;
 
-    // Render crisp full-Earth Blue Marble surface so the live 60fps sun shade can sweep smoothly across it
+    // Render full Blue Marble continents & oceans + subtle VIIRS Black Marble city lights
+    // so both sunlit continents and glowing night-side cities appear naturally as the 60fps sun shade glides over them
     for (let i = 0; i < S * S * 4; i += 4) {
       const dl = (dd[i] + dd[i + 1] + dd[i + 2]) / 765;
       const sea = (1 - dl) * (1 - dl);
@@ -185,9 +190,20 @@ function ensureEarthProtocol() {
       const b = BR[dd[i + 2]] + 34 * sea;
       const L = (r + gg + b) / 3;
       const sat = 1.16;
-      o[i] = Math.min(255, Math.max(0, L + (r - L) * sat));
-      o[i + 1] = Math.min(255, Math.max(0, L + (gg - L) * sat));
-      o[i + 2] = Math.min(255, Math.max(0, L + (b - L) * sat));
+
+      // Extract bright city lights from VIIRS Black Marble
+      const lum = (nn[i] + nn[i + 1] + nn[i + 2]) / 765;
+      const cityGlow = lum > 0.14 ? Math.pow(lum, 1.35) * 1.45 : 0;
+
+      o[i] = Math.min(255, Math.max(0, L + (r - L) * sat + nn[i] * cityGlow));
+      o[i + 1] = Math.min(
+        255,
+        Math.max(0, L + (gg - L) * sat + nn[i + 1] * cityGlow * 0.92)
+      );
+      o[i + 2] = Math.min(
+        255,
+        Math.max(0, L + (b - L) * sat + nn[i + 2] * cityGlow * 0.78)
+      );
       o[i + 3] = 255;
     }
 
@@ -557,16 +573,16 @@ export function EarthGlobe({
             type: "line",
             source: "omt",
             "source-layer": "boundary",
-            minzoom: 2.5,
+            minzoom: 1,
             filter: [
               "all",
               ["==", ["get", "admin_level"], 2],
               ["!=", ["get", "maritime"], 1],
             ],
             paint: {
-              "line-color": "#ffffff",
-              "line-opacity": 0.22,
-              "line-width": 0.7,
+              "line-color": "#dbeafe",
+              "line-opacity": 0.28,
+              "line-width": 0.75,
             },
           },
           {
@@ -765,10 +781,10 @@ export function EarthGlobe({
 
       const { cx, cy, r } = getGlobeScreenGeometry();
 
-      // Physically accurate 3D spherical day/night terminator rotating around the stationary Earth
+      // Physically accurate 3D spherical day/night terminator rotating slowly around the stationary Earth
       if (r > 20 && z < 4.5 && !isLightRef.current && shadeCtx && shadeImg) {
-        const angle = ((now2 - shadowStartMs) / 1000) * 0.28;
-        // 3D sun vector tilted like Earth's axis, orbiting around the globe
+        const angle = ((now2 - shadowStartMs) / 1000) * 0.09;
+        // 3D sun vector tilted like Earth's axis, orbiting smoothly around the globe
         let sx = Math.cos(angle);
         let sy = -0.22;
         let sz = Math.sin(angle);
@@ -792,23 +808,23 @@ export function EarthGlobe({
             const nz = Math.sqrt(1 - r2);
             const cz = nx * sx + ny * sy + nz * sz;
 
-            // Smooth twilight curve across the 3D terminator (cz = 0)
-            const tDay = smooth(-0.14, 0.1, cz);
-            const twilight = Math.exp(-Math.pow(cz / 0.09, 2));
-            const nightAlpha = (1 - tDay) * 0.84;
-            const limbAlpha = Math.pow(r2, 2.2) * 0.32;
+            // Lighter, starlit night shade so continents, borders & city lights stay visible
+            const tDay = smooth(-0.18, 0.14, cz);
+            const twilight = Math.exp(-Math.pow(cz / 0.11, 2));
+            const nightAlpha = (1 - tDay) * 0.58;
+            const limbAlpha = Math.pow(r2, 2.4) * 0.2;
 
-            // Blend deep night blue-black with warm golden sunrise/sunset rim
-            const twAlpha = twilight * 0.22;
-            const totalAlpha = Math.min(0.92, nightAlpha + twAlpha + limbAlpha);
+            // Blend cool starlit midnight blue with warm sunset/sunrise twilight rim
+            const twAlpha = twilight * 0.16;
+            const totalAlpha = Math.min(0.68, nightAlpha + twAlpha + limbAlpha);
 
             if (totalAlpha < 0.004) {
               sd[idx + 3] = 0;
             } else {
               const nw = nightAlpha + limbAlpha;
-              const rr = (2 * nw + 255 * twAlpha) / (nw + twAlpha + 1e-6);
-              const gg = (6 * nw + 150 * twAlpha) / (nw + twAlpha + 1e-6);
-              const bb = (18 * nw + 75 * twAlpha) / (nw + twAlpha + 1e-6);
+              const rr = (6 * nw + 255 * twAlpha) / (nw + twAlpha + 1e-6);
+              const gg = (14 * nw + 165 * twAlpha) / (nw + twAlpha + 1e-6);
+              const bb = (36 * nw + 95 * twAlpha) / (nw + twAlpha + 1e-6);
               sd[idx] = rr;
               sd[idx + 1] = gg;
               sd[idx + 2] = bb;
