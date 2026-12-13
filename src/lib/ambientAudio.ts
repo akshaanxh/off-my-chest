@@ -128,13 +128,14 @@ class AmbientSoundEngine {
       host.setAttribute("aria-hidden", "true");
       Object.assign(host.style, {
         position: "fixed",
-        bottom: "12px",
-        left: "12px",
+        bottom: "0px",
+        left: "0px",
         width: "200px",
         height: "113px",
-        opacity: "0.001",
+        opacity: "0",
+        clipPath: "inset(50%)",
         pointerEvents: "none",
-        zIndex: "0",
+        zIndex: "-20",
         overflow: "hidden",
       });
       const inner = document.createElement("div");
@@ -169,6 +170,11 @@ class AmbientSoundEngine {
             onReady: () => {
               this.playerInitializing = false;
               this.playerReady = true;
+              const iframe = document.getElementById("omc-yt-player");
+              if (iframe) {
+                iframe.style.opacity = "0";
+                iframe.style.pointerEvents = "none";
+              }
               try {
                 this.player?.setVolume(0);
               } catch {
