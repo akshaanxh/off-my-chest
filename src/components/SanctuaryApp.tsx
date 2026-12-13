@@ -63,10 +63,12 @@ const TAG_OPTIONS = [
   "Depression",
   "Loneliness",
   "Insecurity",
-  "Burnout",
-  "Family",
+  "Overthinking",
   "Heartbreak",
+  "Family",
+  "Burnout",
   "College",
+  "Work",
 ];
 
 const WARM_EMOJIS = [
@@ -125,6 +127,10 @@ function timeAgo(iso: string): string {
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
   return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function formatLocation(post: { city?: string; country?: string }): string {
+  return [post.city?.trim(), post.country?.trim()].filter(Boolean).join(", ");
 }
 
 export function SanctuaryApp() {
@@ -1004,6 +1010,11 @@ export function SanctuaryApp() {
             ☁️ {hoverPeek.post.isMine ? "your cloud" : `someone feeling ${hoverPeek.post.mood}`} ·{" "}
             {timeAgo(hoverPeek.post.createdAt)}
           </div>
+          {formatLocation(hoverPeek.post) && (
+            <div className="mt-0.5 text-[11px] font-medium text-[#526470]">
+              📍 {formatLocation(hoverPeek.post)}
+            </div>
+          )}
           <div className="font-hand mt-0.5 line-clamp-2 text-[21px] font-semibold leading-[1.15] text-[#1F2A33]">
             {hoverPeek.post.body}
           </div>
@@ -1051,6 +1062,15 @@ export function SanctuaryApp() {
               ☁️ someone feeling {selectedPost.mood} ·{" "}
               {timeAgo(selectedPost.createdAt)}
             </div>
+            {formatLocation(selectedPost) && (
+              <div
+                className="mt-1 flex items-center gap-1 text-[12px] font-medium opacity-85"
+                style={{ color: "var(--muted)" }}
+              >
+                <span>📍</span>
+                <span>from {formatLocation(selectedPost)}</span>
+              </div>
+            )}
 
             {selectedPost.title && (
               <div className="font-hand mt-2 text-2xl font-bold leading-tight">
@@ -1201,7 +1221,10 @@ export function SanctuaryApp() {
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
+            <div className="mt-3 text-xs font-medium opacity-80">
+              Choose category (optional, up to 3)
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {TAG_OPTIONS.map((t) => {
                 const active = draftTags.includes(t);
                 return (
@@ -1247,10 +1270,25 @@ export function SanctuaryApp() {
             <button
               type="button"
               onClick={() => setShowComposerOptions((v) => !v)}
-              title="Mood & privacy options"
-              className="shrink-0 rounded-lg px-1.5 py-1 text-xs opacity-65 transition hover:opacity-100"
+              title="Choose category, mood & privacy"
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                draftTags.length > 0 || showComposerOptions
+                  ? isLight
+                    ? "bg-teal-600/15 text-teal-800 ring-1 ring-teal-600/35"
+                    : "bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/40"
+                  : isLight
+                  ? "bg-black/10 opacity-75 hover:opacity-100"
+                  : "bg-white/10 opacity-75 hover:opacity-100"
+              }`}
             >
-              ☁️
+              <span>☁️</span>
+              <span>
+                {draftTags.length > 0
+                  ? draftTags.length === 1
+                    ? draftTags[0]
+                    : `${draftTags[0]} +${draftTags.length - 1}`
+                  : "category"}
+              </span>
             </button>
             <input
               type="text"
@@ -1453,8 +1491,9 @@ export function SanctuaryApp() {
                       >
                         <div className="flex items-center justify-between text-xs" style={{ color: "var(--muted)" }}>
                           <span>
-                            feeling {p.mood} · {timeAgo(p.createdAt)} ·{" "}
-                            {p.replyCount} listening
+                            feeling {p.mood}
+                            {formatLocation(p) ? ` · 📍 ${formatLocation(p)}` : ""} ·{" "}
+                            {timeAgo(p.createdAt)} · {p.replyCount} listening
                           </span>
                           <div className="flex gap-3">
                             <button
@@ -1502,7 +1541,9 @@ export function SanctuaryApp() {
                         style={{ borderColor: "var(--line)" }}
                       >
                         <div className="text-xs" style={{ color: "var(--muted)" }}>
-                          someone feeling {p.mood} · {timeAgo(p.createdAt)}
+                          someone feeling {p.mood}
+                          {formatLocation(p) ? ` · 📍 ${formatLocation(p)}` : ""} ·{" "}
+                          {timeAgo(p.createdAt)}
                         </div>
                         <p className="font-hand mt-1.5 text-2xl leading-snug">
                           {p.body}

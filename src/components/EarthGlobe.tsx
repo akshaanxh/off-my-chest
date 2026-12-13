@@ -11,6 +11,10 @@ export interface GlobePost {
   body: string;
   mood: string;
   tags: string[];
+  city?: string;
+  country?: string;
+  lat?: number | null;
+  lon?: number | null;
   allowReplies: boolean;
   empathyCount: number;
   replyCount: number;
@@ -75,6 +79,18 @@ function hashToCoords(id: string): [number, number] {
   const lon = rnd(id + ":lon") * 360 - 180;
   const lat = rnd(id + ":lat") * 116 - 58;
   return [lon, lat];
+}
+
+function basePostCoords(post: GlobePost): [number, number] {
+  if (
+    typeof post.lat === "number" &&
+    typeof post.lon === "number" &&
+    Number.isFinite(post.lat) &&
+    Number.isFinite(post.lon)
+  ) {
+    return [post.lon, post.lat];
+  }
+  return hashToCoords(post.id);
 }
 
 function wind(lat: number): number {
@@ -1141,7 +1157,7 @@ export function EarthGlobe({
       // Each real post is a soft cloud puff — the ONLY thing that glows
       const realDrawn: Array<{ x: number; y: number; post: GlobePost }> = [];
       for (const post of postsRef.current) {
-        const [bLon, bLat] = hashToCoords(post.id);
+        const [bLon, bLat] = basePostCoords(post);
         const born = new Date(post.createdAt).getTime();
         const [lon, lat] = cloudPosFromCoords(bLon, bLat, post.id, born, now2);
         const sz0 = 0.55 + rnd(post.id + "z") * 0.2;
@@ -1269,7 +1285,7 @@ export function EarthGlobe({
       if (best) {
         hoveredIdRef.current = null;
         onHoverPeekRef.current?.(null);
-        const [bLon, bLat] = hashToCoords(best.post.id);
+        const [bLon, bLat] = basePostCoords(best.post);
         const born = new Date(best.post.createdAt).getTime();
         const [lon, lat] = cloudPosFromCoords(bLon, bLat, best.post.id, born);
         map.flyTo({
@@ -1326,7 +1342,7 @@ export function EarthGlobe({
     if (!selectedPostId || !mapRef.current || flyTrigger === 0) return;
     const post = postsRef.current.find((p) => p.id === selectedPostId);
     if (!post) return;
-    const [bLon, bLat] = hashToCoords(post.id);
+    const [bLon, bLat] = basePostCoords(post);
     const [lon, lat] = cloudPosFromCoords(
       bLon,
       bLat,

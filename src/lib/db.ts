@@ -76,11 +76,20 @@ async function initPostgresSchema(pool: Pool) {
       body TEXT NOT NULL,
       mood TEXT NOT NULL DEFAULT 'heavy',
       tags TEXT NOT NULL DEFAULT '[]',
+      city TEXT NOT NULL DEFAULT '',
+      country TEXT NOT NULL DEFAULT '',
+      lat DOUBLE PRECISION,
+      lon DOUBLE PRECISION,
       allow_replies INTEGER NOT NULL DEFAULT 1,
       empathy_count INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'active',
       created_at TEXT NOT NULL
     );
+
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT '';
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT '';
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
+    ALTER TABLE posts ADD COLUMN IF NOT EXISTS lon DOUBLE PRECISION;
 
     CREATE TABLE IF NOT EXISTS empathy_reactions (
       post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -158,6 +167,10 @@ function initSqliteSchema(db: DatabaseSync) {
       body TEXT NOT NULL,
       mood TEXT NOT NULL DEFAULT 'heavy',
       tags TEXT NOT NULL DEFAULT '[]',
+      city TEXT NOT NULL DEFAULT '',
+      country TEXT NOT NULL DEFAULT '',
+      lat REAL,
+      lon REAL,
       allow_replies INTEGER NOT NULL DEFAULT 1,
       empathy_count INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'active',
@@ -221,6 +234,24 @@ function initSqliteSchema(db: DatabaseSync) {
       FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE
     );
   `);
+
+  const postCols = new Set(
+    (
+      db.prepare("PRAGMA table_info(posts)").all() as Array<{ name: string }>
+    ).map((c) => c.name)
+  );
+  if (!postCols.has("city")) {
+    db.exec("ALTER TABLE posts ADD COLUMN city TEXT NOT NULL DEFAULT '';");
+  }
+  if (!postCols.has("country")) {
+    db.exec("ALTER TABLE posts ADD COLUMN country TEXT NOT NULL DEFAULT '';");
+  }
+  if (!postCols.has("lat")) {
+    db.exec("ALTER TABLE posts ADD COLUMN lat REAL;");
+  }
+  if (!postCols.has("lon")) {
+    db.exec("ALTER TABLE posts ADD COLUMN lon REAL;");
+  }
 }
 
 async function ensureReady() {

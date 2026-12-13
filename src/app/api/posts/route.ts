@@ -4,6 +4,65 @@ import { execute, queryAll } from "@/lib/db";
 import { clearSession, getCurrentUser } from "@/lib/auth";
 import { moderateAndRecordStrike } from "@/lib/moderation";
 
+function resolveCountryName(code: string): string {
+  const clean = code.trim().toUpperCase();
+  if (!clean || clean === "XX" || clean === "T1" || clean.length !== 2) {
+    return "";
+  }
+  try {
+    const names = new Intl.DisplayNames(["en"], { type: "region" });
+    return names.of(clean) || clean;
+  } catch {
+    return clean;
+  }
+}
+
+function decodeHeaderCity(raw: string | null): string {
+  if (!raw) return "";
+  try {
+    return decodeURIComponent(raw).trim().slice(0, 80);
+  } catch {
+    return raw.trim().slice(0, 80);
+  }
+}
+
+function extractGeoLocation(hdrs: Headers): {
+  city: string;
+  country: string;
+  lat: number | null;
+  lon: number | null;
+} {
+  const countryCode =
+    hdrs.get("x-vercel-ip-country") ||
+    hdrs.get("cf-ipcountry") ||
+    hdrs.get("x-country-code") ||
+    "";
+  const country = resolveCountryName(countryCode);
+
+  const city = decodeHeaderCity(
+    hdrs.get("x-vercel-ip-city") || hdrs.get("cf-ipcity") || hdrs.get("x-city")
+  );
+
+  const rawLat = Number.parseFloat(hdrs.get("x-vercel-ip-latitude") || "");
+  const rawLon = Number.parseFloat(hdrs.get("x-vercel-ip-longitude") || "");
+  let lat: number | null = null;
+  let lon: number | null = null;
+  if (
+    Number.isFinite(rawLat) &&
+    Number.isFinite(rawLon) &&
+    rawLat >= -85 &&
+    rawLat <= 85 &&
+    rawLon >= -180 &&
+    rawLon <= 180
+  ) {
+    // Small privacy jitter (~15km) so clouds float over the writer's metro area without exposing exact location
+    lat = Math.max(-72, Math.min(72, rawLat + (Math.random() - 0.5) * 0.36));
+    lon = (((rawLon + (Math.random() - 0.5) * 0.36 + 540) % 360) - 180);
+  }
+
+  return { city, country, lat, lon };
+}
+
 export async function GET(req: Request) {
   const { user, ipBlocked } = await getCurrentUser();
   if (ipBlocked) {
@@ -25,12 +84,17 @@ export async function GET(req: Request) {
     body: string;
     mood: string;
     tags: string;
+    city: string;
+    country: string;
+    lat: number | null;
+    lon: number | null;
     allow_replies: number;
     empathy_count: number;
     created_at: string;
     reply_count: number | string;
   }>(
-    `SELECT p.id, p.author_id, p.title, p.body, p.mood, p.tags, p.allow_replies,
+    `SELECT p.id, p.author_id, p.title, p.body, p.mood, p.tags,
+            p.city, p.country, p.lat, p.lon, p.allow_replies,
             p.empathy_count, p.created_at,
             (SELECT COUNT(*) FROM threads t WHERE t.post_id = p.id AND t.status != 'blocked') as reply_count
      FROM posts p
@@ -69,6 +133,10 @@ export async function GET(req: Request) {
         body: row.body,
         mood: row.mood,
         tags: parsedTags,
+        city: row.city || "",
+        country: row.country || "",
+        lat: typeof row.lat === "number" ? row.lat : null,
+        lon: typeof row.lon === "number" ? row.lon : null,
         allowReplies: Boolean(row.allow_replies),
         empathyCount: Number(row.empathy_count),
         replyCount: Number(row.reply_count),
@@ -166,10 +234,11 @@ export async function POST(req: Request) {
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
+  const geo = extractGeoLocation(req.headers);
 
   await execute(
-    `INSERT INTO posts (id, author_id, title, body, mood, tags, allow_replies, empathy_count, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'active', ?)`,
+    `INSERT INTO posts (id, author_id, title, body, mood, tags, city, country, lat, lon, allow_replies, empathy_count, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'active', ?)`,
     [
       id,
       user.id,
@@ -177,6 +246,10 @@ export async function POST(req: Request) {
       content,
       mood,
       JSON.stringify(tags),
+      geo.city,
+      geo.country,
+      geo.lat,
+      geo.lon,
       allowReplies ? 1 : 0,
       now,
     ]
@@ -190,6 +263,10 @@ export async function POST(req: Request) {
         body: content,
         mood,
         tags,
+        city: geo.city,
+        country: geo.country,
+        lat: geo.lat,
+        lon: geo.lon,
         allowReplies,
         empathyCount: 0,
         replyCount: 0,
