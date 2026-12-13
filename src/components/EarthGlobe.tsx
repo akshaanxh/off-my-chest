@@ -1078,7 +1078,7 @@ export function EarthGlobe({
       }
     });
 
-    const SPIN = 360 / 300;
+    const SPIN = 360 / 90;
     let lastSpin = 0;
     let loopId = 0;
 
