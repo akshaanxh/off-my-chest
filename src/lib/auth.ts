@@ -81,10 +81,12 @@ export async function createSession(userId: string): Promise<string> {
     [token, userId, expiresAt]
   );
 
+  const isProd = process.env.NODE_ENV === "production";
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: isProd ? "none" : "lax",
+    secure: isProd,
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });
@@ -93,10 +95,17 @@ export async function createSession(userId: string): Promise<string> {
 }
 
 export async function clearSession(): Promise<void> {
+  const isProd = process.env.NODE_ENV === "production";
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (token) {
     await execute("DELETE FROM sessions WHERE token = ?", [token]);
   }
-  cookieStore.delete(SESSION_COOKIE_NAME);
+  cookieStore.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: isProd ? "none" : "lax",
+    secure: isProd,
+    path: "/",
+    maxAge: 0,
+  });
 }
