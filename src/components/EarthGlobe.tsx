@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
+import * as THREE from "three";
 
 export interface GlobePost {
   id: string;
@@ -76,12 +77,13 @@ function wind(lat: number): number {
   return -0.6 * (1 - smooth(18, 30, a)) + mid - 0.25 * smooth(58, 68, a);
 }
 
-function cloudPos(
+function cloudPosFromCoords(
+  baseLon: number,
+  baseLat: number,
   id: string,
   bornMs: number,
   t = Date.now()
 ): [number, number] {
-  const [baseLon, baseLat] = hashToCoords(id);
   const sp = 0.8 + rnd(id) * 0.5;
   const ph = rnd(id + "p") * 6;
   const sec = Math.max(0, (t - bornMs) / 1000);
@@ -255,7 +257,7 @@ function buildWispTextures() {
   const tints: Record<"day" | "gold" | "night", [number, number, number]> = {
     day: [255, 255, 255],
     gold: [255, 214, 170],
-    night: [130, 146, 178],
+    night: [148, 166, 200],
   };
 
   const N = 64;
@@ -302,10 +304,10 @@ function buildWispTextures() {
         const nx = (x / WISP - 0.5) * 2;
         const ny = (y / WISP - 0.5) * 2 / stretch;
         const d = Math.hypot(nx, ny);
-        const n = fbm(x / 22 + ox, y / 22 + oy);
-        const a = Math.max(0, Math.min(1, (n * 1.35 - d * 0.95 - 0.05) * 2.6));
-        alpha[y * WISP + x] = Math.pow(a, 1.15);
-        shade[y * WISP + x] = 0.82 + 0.18 * Math.min(1, n * 1.4);
+        const n = fbm(x / 20 + ox, y / 20 + oy);
+        const a = Math.max(0, Math.min(1, (n * 1.45 - d * 0.9 - 0.02) * 2.8));
+        alpha[y * WISP + x] = Math.pow(a, 1.1);
+        shade[y * WISP + x] = 0.84 + 0.16 * Math.min(1, n * 1.4);
       }
     }
 
@@ -330,15 +332,49 @@ function buildWispTextures() {
   return wisps;
 }
 
-// Ambient background cloud wisps (non-clickable natural weather cover)
-const AMBIENT_WISPS = Array.from({ length: 140 }, (_, i) => ({
-  id: "ambient-" + i,
-  born: Date.now() - Math.floor(rnd("ab" + i) * 86400000),
-  v: Math.floor(rnd("av" + i) * 8),
-  sz: 0.75 + rnd("az" + i) * 0.7,
-  rot: rnd("ar" + i) * Math.PI * 2,
-  sp: 0.8 + rnd("as" + i) * 0.5,
-}));
+// Clustered weather hubs around major regions so FBM wisps merge into realistic cloud bands
+const WEATHER_HUBS: Array<[number, number]> = [
+  [-74, 40],
+  [-99, 19],
+  [-122, 37],
+  [-46, -23],
+  [-58, -34],
+  [0, 51],
+  [2, 48],
+  [13, 52],
+  [28, 41],
+  [37, 55],
+  [3, 6],
+  [36, -1],
+  [18, -33],
+  [55, 25],
+  [77, 28],
+  [72, 19],
+  [88, 22],
+  [103, 1],
+  [121, 31],
+  [139, 35],
+  [127, 37],
+  [151, -33],
+  [-155, 20],
+  [-30, 38],
+];
+
+const AMBIENT_WISPS = Array.from({ length: 560 }, (_, i) => {
+  const hub = WEATHER_HUBS[i % WEATHER_HUBS.length];
+  const spreadLon = (rnd("sl" + i) + rnd("sl2" + i) - 1) * 28;
+  const spreadLat = (rnd("sa" + i) + rnd("sa2" + i) - 1) * 18;
+  return {
+    id: "ambient-" + i,
+    lon: hub[0] + spreadLon,
+    lat: Math.max(-68, Math.min(68, hub[1] + spreadLat)),
+    born: Date.now() - Math.floor(rnd("ab" + i) * 86400000),
+    v: Math.floor(rnd("av" + i) * 8),
+    sz: 0.75 + rnd("az" + i) * 0.75,
+    rot: rnd("ar" + i) * Math.PI * 2,
+    sp: 0.8 + rnd("as" + i) * 0.5,
+  };
+});
 
 interface EarthGlobeProps {
   posts: GlobePost[];
@@ -355,7 +391,7 @@ export function EarthGlobe({
   isLight,
   onSelectPost,
 }: EarthGlobeProps) {
-  const spaceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const starsContainerRef = useRef<HTMLDivElement | null>(null);
   const haloCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -373,98 +409,91 @@ export function EarthGlobe({
     []
   );
 
-  // 1. Portfolio-inspired 3D Parallax Twinkling Starfield (#space)
+  // 1. Exact Portfolio Three.js 3D StarBackground (from Akshaanxh-Veer/space-portfolio)
   useEffect(() => {
-    const cv = spaceCanvasRef.current;
-    if (!cv) return;
-    const g = cv.getContext("2d");
-    if (!g) return;
+    const container = starsContainerRef.current;
+    if (!container) return;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(
+      75,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      100
+    );
+    camera.position.z = 1;
+
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.domElement.style.display = "block";
+    container.appendChild(renderer.domElement);
+
+    // 4,000 stars uniformly inside a sphere of radius 1.2 (matches maath random.inSphere)
+    const count = 4000;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const u = Math.random();
+      const v = Math.random();
+      const theta = u * 2 * Math.PI;
+      const phi = Math.acos(2 * v - 1);
+      const r = 1.2 * Math.cbrt(Math.random());
+      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+      positions[i * 3 + 2] = r * Math.cos(phi);
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+
+    const material = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 0.0024,
+      sizeAttenuation: true,
+      transparent: true,
+      depthWrite: false,
+    });
+
+    const points = new THREE.Points(geometry, material);
+    const group = new THREE.Group();
+    group.rotation.z = Math.PI / 4;
+    group.add(points);
+    scene.add(group);
 
     let animId = 0;
-    let W = 0;
-    let H = 0;
-    let mouseX = 0;
-    let mouseY = 0;
+    let lastTime = performance.now();
 
-    const temps = [
-      "170,190,255",
-      "205,215,255",
-      "245,245,255",
-      "255,245,235",
-      "255,222,180",
-    ];
-
-    const stars = Array.from({ length: 260 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      depth: 0.2 + Math.random() * 0.8,
-      r: 0.4 + Math.pow(Math.random(), 6) * 1.6,
-      col: temps[Math.floor(Math.random() * temps.length)],
-      phase: Math.random() * Math.PI * 2,
-      speed: 0.008 + Math.random() * 0.02,
-      vx: (Math.random() - 0.5) * 0.00003,
-      vy: (Math.random() - 0.5) * 0.00002,
-    }));
-
-    function resize() {
-      if (!cv) return;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      W = cv.width = Math.round(window.innerWidth * dpr);
-      H = cv.height = Math.round(window.innerHeight * dpr);
+    function onResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
     }
+    window.addEventListener("resize", onResize);
 
-    function onMouseMove(e: MouseEvent) {
-      mouseX = (e.clientX / window.innerWidth - 0.5) * 28;
-      mouseY = (e.clientY / window.innerHeight - 0.5) * 28;
-    }
-
-    resize();
-    window.addEventListener("resize", resize);
-    window.addEventListener("mousemove", onMouseMove);
-
-    function renderStars() {
-      if (!g) return;
-      g.clearRect(0, 0, W, H);
+    function animate(now: number) {
+      const delta = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
       if (!isLightRef.current) {
-        g.fillStyle = "#000000";
-        g.fillRect(0, 0, W, H);
-
-        for (const s of stars) {
-          s.phase += s.speed;
-          s.x = (s.x + s.vx + 1) % 1;
-          s.y = (s.y + s.vy + 1) % 1;
-
-          const px = s.x * W + mouseX * s.depth;
-          const py = s.y * H + mouseY * s.depth;
-          const alpha = 0.28 + 0.65 * ((Math.sin(s.phase) + 1) / 2);
-
-          g.fillStyle = `rgba(${s.col},${alpha.toFixed(2)})`;
-          g.beginPath();
-          g.arc(px, py, s.r, 0, Math.PI * 2);
-          g.fill();
-
-          if (s.r > 1.35) {
-            const gl = g.createRadialGradient(px, py, 0, px, py, s.r * 3.5);
-            gl.addColorStop(0, `rgba(${s.col},${(alpha * 0.35).toFixed(2)})`);
-            gl.addColorStop(1, `rgba(${s.col},0)`);
-            g.fillStyle = gl;
-            g.fillRect(
-              px - s.r * 3.5,
-              py - s.r * 3.5,
-              s.r * 7,
-              s.r * 7
-            );
-          }
-        }
+        points.rotation.x -= delta / 10;
+        points.rotation.y -= delta / 15;
+        renderer.render(scene, camera);
+      } else {
+        renderer.clear();
       }
-      animId = requestAnimationFrame(renderStars);
+      animId = requestAnimationFrame(animate);
     }
 
-    animId = requestAnimationFrame(renderStars);
+    animId = requestAnimationFrame(animate);
+
     return () => {
       cancelAnimationFrame(animId);
-      window.removeEventListener("resize", resize);
-      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("resize", onResize);
+      geometry.dispose();
+      material.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, []);
 
@@ -654,7 +683,7 @@ export function EarthGlobe({
       const bounds = globe ? null : map.getBounds();
 
       const k = Math.max(0.16, Math.min(1, (z - 0.2) / 4.2));
-      const base = 46 * k;
+      const base = 48 * k;
       const now2 = Date.now();
 
       const drawWisp = (
@@ -691,34 +720,34 @@ export function EarthGlobe({
         const day = smooth(-0.07, 0.0, cz);
         const gold = Math.exp(-Math.pow((cz - 0.01) / 0.05, 2));
 
-        const s = base * sz * (isReal ? 1.55 : 1.05);
-        const a = edge * (isReal ? 1.45 : 0.72);
+        const s = base * sz * (isReal ? 1.7 : 1.25);
+        const a = edge * (isReal ? 1.55 : 0.95);
 
         mg.save();
         mg.translate(p.x, p.y);
         mg.rotate(rot + ((now2 - born) / 1000) * 0.005 * (sp - 1.05));
         if (day > 0.02 && wisps.day[v]) {
-          mg.globalAlpha = Math.min(1, a * 0.42 * day * (1 - gold * 0.6));
+          mg.globalAlpha = Math.min(1, a * 0.62 * day * (1 - gold * 0.5));
           mg.drawImage(wisps.day[v], -s, -s * 0.6, s * 2, s * 1.2);
         }
         if (day < 0.98 && wisps.night[v]) {
-          mg.globalAlpha = Math.min(1, a * 0.28 * (1 - day));
+          mg.globalAlpha = Math.min(1, a * 0.38 * (1 - day));
           mg.drawImage(wisps.night[v], -s, -s * 0.6, s * 2, s * 1.2);
         }
         if (gold > 0.05 && wisps.gold[v]) {
-          mg.globalAlpha = Math.min(1, a * 0.28 * gold);
+          mg.globalAlpha = Math.min(1, a * 0.42 * gold);
           mg.drawImage(wisps.gold[v], -s, -s * 0.6, s * 2, s * 1.2);
         }
         mg.restore();
 
         if (isReal) {
-          const pr = Math.max(26, base * (isSelected ? 1.7 : 1.1));
+          const pr = Math.max(28, base * (isSelected ? 1.85 : 1.25));
           const strength = isSelected
-            ? 0.8 + 0.2 * Math.sin(now2 / 500)
-            : 0.45 + 0.15 * Math.sin(now2 / 900);
+            ? 0.85 + 0.15 * Math.sin(now2 / 500)
+            : 0.55 + 0.15 * Math.sin(now2 / 900);
           const grd = mg.createRadialGradient(p.x, p.y, 0, p.x, p.y, pr);
-          grd.addColorStop(0, `rgba(255,255,255,${0.55 * strength})`);
-          grd.addColorStop(0.45, `rgba(255,250,235,${0.22 * strength})`);
+          grd.addColorStop(0, `rgba(255,255,255,${0.62 * strength})`);
+          grd.addColorStop(0.45, `rgba(255,250,235,${0.25 * strength})`);
           grd.addColorStop(1, "rgba(255,255,255,0)");
           mg.fillStyle = grd;
           mg.fillRect(p.x - pr, p.y - pr, pr * 2, pr * 2);
@@ -727,17 +756,24 @@ export function EarthGlobe({
         return p;
       };
 
-      // Draw ambient natural cloud cover
+      // Draw dense clustered satellite cloud cover
       for (const aw of AMBIENT_WISPS) {
-        const [lon, lat] = cloudPos(aw.id, aw.born, now2);
+        const [lon, lat] = cloudPosFromCoords(
+          aw.lon,
+          aw.lat,
+          aw.id,
+          aw.born,
+          now2
+        );
         drawWisp(lon, lat, aw.born, aw.v, aw.sz, aw.rot, aw.sp, false, false);
       }
 
       // Draw real user clouds on top
       const realDrawn: Array<{ x: number; y: number; post: GlobePost }> = [];
       for (const post of postsRef.current) {
+        const [bLon, bLat] = hashToCoords(post.id);
         const born = new Date(post.createdAt).getTime();
-        const [lon, lat] = cloudPos(post.id, born, now2);
+        const [lon, lat] = cloudPosFromCoords(bLon, bLat, post.id, born, now2);
         const v = Math.floor(rnd(post.id + "v") * 8);
         const sz = 0.85 + rnd(post.id + "z") * 0.45;
         const rot = rnd(post.id + "r") * Math.PI * 2;
@@ -763,7 +799,6 @@ export function EarthGlobe({
 
     map.on("render", paintSky);
 
-    // Hit-test clicks & hover cursor on real clouds
     map.on("mousemove", (e) => {
       const hit = drawnRealRef.current.some(
         (d) => Math.hypot(d.x - e.point.x, d.y - e.point.y) < 42
@@ -780,8 +815,9 @@ export function EarthGlobe({
         }
       }
       if (best) {
+        const [bLon, bLat] = hashToCoords(best.post.id);
         const born = new Date(best.post.createdAt).getTime();
-        const [lon, lat] = cloudPos(best.post.id, born);
+        const [lon, lat] = cloudPosFromCoords(bLon, bLat, best.post.id, born);
         map.flyTo({
           center: [lon, lat],
           zoom: Math.max(map.getZoom(), 2.4),
@@ -792,7 +828,6 @@ export function EarthGlobe({
       }
     });
 
-    // Gentle Earth auto-spin (pauses when a card is open or user is dragging)
     const SPIN = 360 / 300;
     let lastSpin = 0;
     let loopId = 0;
@@ -834,7 +869,13 @@ export function EarthGlobe({
     if (!selectedPostId || !mapRef.current || flyTrigger === 0) return;
     const post = postsRef.current.find((p) => p.id === selectedPostId);
     if (!post) return;
-    const [lon, lat] = cloudPos(post.id, new Date(post.createdAt).getTime());
+    const [bLon, bLat] = hashToCoords(post.id);
+    const [lon, lat] = cloudPosFromCoords(
+      bLon,
+      bLat,
+      post.id,
+      new Date(post.createdAt).getTime()
+    );
     mapRef.current.flyTo({
       center: [lon, lat],
       zoom: 2.6,
@@ -850,13 +891,13 @@ export function EarthGlobe({
           isLight ? "sky-bg-light" : "sky-bg-dark"
         }`}
       />
-      <canvas
-        ref={spaceCanvasRef}
-        className="pointer-events-none fixed inset-0 z-0"
+      <div
+        ref={starsContainerRef}
+        className="pointer-events-none fixed inset-0 z-0 h-full w-full"
       />
       <canvas
         ref={haloCanvasRef}
-        className="pointer-events-none fixed inset-0 z-0"
+        className="pointer-events-none fixed inset-0 z-0 h-full w-full"
       />
       <div ref={mapContainerRef} className="fixed inset-0 z-[1] h-full w-full" />
     </>
