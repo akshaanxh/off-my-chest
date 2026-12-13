@@ -1,7 +1,7 @@
-// Official Kensuke Ushio - Topic upload of "in the pool" (Chainsaw Man OST)
+// Solo piano arrangement of "in the pool" (Chainsaw Man OST) by The Dreamer Piano
 // Only the ultra-soft pianissimo opening (0:00 - 1:22) is looped with gentle fades,
-// well before the 1:24 swell and 2:17 orchestral climax.
-export const IN_THE_POOL_VIDEO_ID = "Y3UH_9ZV1-A";
+// keeping the background calm before the louder middle climax.
+export const IN_THE_POOL_VIDEO_ID = "rJgNgZRCi6s";
 export const IN_THE_POOL_URL = `https://www.youtube.com/watch?v=${IN_THE_POOL_VIDEO_ID}`;
 
 const SOFT_START_SEC = 0;

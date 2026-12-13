@@ -1319,7 +1319,7 @@ export function SanctuaryApp() {
         href={IN_THE_POOL_URL}
         target="_blank"
         rel="noreferrer"
-        title='Playing soft part (0:00-1:22) of "in the pool" — Kensuke Ushio via YouTube'
+        title='Playing soft part (0:00-1:22) of "in the pool" — The Dreamer Piano via YouTube'
         className="glass-surface fixed bottom-3 left-3.5 z-[3] hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] opacity-55 transition hover:opacity-95 lg:inline-flex"
       >
         <span>{soundMuted ? "♪" : "♫"}</span>
